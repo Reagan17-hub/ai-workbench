@@ -456,6 +456,21 @@ select.analytics-input { max-width: min(100%, 280px); }
 .profile-hint { color: var(--muted); font-size: 14.5px; line-height: 1.6; }
 .profile-avatar-field { display: flex; align-items: center; gap: 14px; }
 .profile-avatar-field .field { flex: 1; min-width: 0; }
+@media (min-width: 641px) {
+  .profile-alias-field { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  .profile-alias-field :is(label, .profile-hint) { grid-column: 1 / -1; }
+  .profile-alias-field button { grid-area: 2 / 2; }
+}
+.check-label.profile-privacy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--panel-soft);
+}
+.profile-privacy input[type="checkbox"] { min-width: 0; min-height: 0; }
+.profile-privacy .profile-hint { grid-column: 2; }
 .profile-security-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .profile-security-row span { color: var(--muted); }
 
