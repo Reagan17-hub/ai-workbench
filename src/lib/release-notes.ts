@@ -8,6 +8,16 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 30,
+    version: "0.1.30",
+    publishedAt: "2026-12-12T22:34:09+08:00",
+    title: "团队花费隐私选项布局优化，手机和桌面操作更清晰",
+    changes: [
+      { title: "团队资料中更清楚地设置花费隐私", description: "在「设置 → 资料与安全 → 团队资料」中，可以选择对其他成员隐藏团队排行和模型调用榜里的实际、估算花费。开启后仍参与请求数和 Token 排行。" },
+      { title: "桌面和手机上的选项布局优化", description: "花费隐私的勾选框与标题对齐，说明文字显示在标题下方，点击整个区域即可切换。团队代号输入框与保存按钮在宽屏上并排显示，手机上自动调整布局。" },
+    ],
+  },
+  {
     id: 29,
     version: "0.1.29",
     publishedAt: "2026-12-12T18:35:14+08:00",
