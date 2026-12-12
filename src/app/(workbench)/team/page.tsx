@@ -1,19 +1,54 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { useApi } from "@/components/ClientPage";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown, MessageCircle } from "lucide-react";
+import { apiRequest, useApi } from "@/components/ClientPage";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { PodiumDisplay } from "@/components/PodiumDisplay";
+import podiumStyles from "@/components/PodiumDisplay.module.css";
+import { PodiumCommentModal } from "@/components/PodiumCommentModal";
+import { buildRainDrops, PodiumCommentRain, type PodiumRainDrop } from "@/components/PodiumCommentRain";
 import { AvatarDisplay } from "@/components/AvatarDisplay";
 import { YesterdayChampion } from "@/components/YesterdayChampion";
 import { ChampionQuoteDialog } from "@/components/ChampionQuoteDialog";
 import { DEFAULT_USD_TO_CNY, formatMoneyDisplay, toCnyRate } from "@/lib/finance";
+import type { PodiumCommentRecord, PodiumCommentScope, PodiumCommentsResponse } from "@/lib/podium-comments";
 import { DEFAULT_CNY_RATE } from "@/lib/shared-quota";
 import type { TeamMember, TeamReport } from "@/lib/team-spend";
 import { usagePeriods, type UsagePeriod } from "@/lib/usage-analytics";
 import { formatUsageCount } from "@/lib/usage-format";
 import styles from "./team.module.css";
+
+const AUTO_RAIN_STORAGE_KEY = "aiw.podiumRainAuto";
+const AUTO_RAIN_EVENT = "aiw-podium-rain-pref";
+
+function subscribeAutoRainPref(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = () => onStoreChange();
+  window.addEventListener("storage", handler);
+  window.addEventListener(AUTO_RAIN_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(AUTO_RAIN_EVENT, handler);
+  };
+}
+
+function getAutoRainSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_RAIN_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function setAutoRainSnapshot(next: boolean) {
+  try {
+    window.localStorage.setItem(AUTO_RAIN_STORAGE_KEY, next ? "true" : "false");
+    window.dispatchEvent(new Event(AUTO_RAIN_EVENT));
+  } catch {
+    // Ignore storage errors in restricted browsing modes.
+  }
+}
 
 type Metric = "requests" | "tokens";
 const CNY_UNIFIED = "__CNY_TOTAL__";
@@ -34,20 +69,191 @@ function compare(a: number | null, b: number | null) {
   return b - a;
 }
 
-function UsageRanking({ users, metric }: { users: TeamMember[]; metric: Metric }) {
+function UsageRanking({
+  users,
+  metric,
+  period,
+  rangeStart,
+  rangeEnd,
+  periodLabel,
+}: {
+  users: TeamMember[];
+  metric: Metric;
+  period: UsagePeriod;
+  rangeStart: string;
+  rangeEnd: string;
+  periodLabel: string;
+}) {
   const ranked = users
     .map((member) => ({ member, value: member[metric] }))
     .sort((a, b) => compare(a.value, b.value) || a.member.label.localeCompare(b.member.label));
-  
+
+  const podium = ranked.filter((item): item is { member: TeamMember; value: number } => item.value !== null && item.value > 0).slice(0, 3);
+  const top1 = podium[0]?.member ?? null;
+  const top1UserId = top1?.userId ?? 0;
+
+  const autoRainEnabled = useSyncExternalStore(subscribeAutoRainPref, getAutoRainSnapshot, () => true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [loadedScopeKey, setLoadedScopeKey] = useState("");
+  const [comments, setComments] = useState<PodiumCommentRecord[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [drops, setDrops] = useState<PodiumRainDrop[]>([]);
+  const playedKeysRef = useRef<Set<string>>(new Set());
+  const localDropSeqRef = useRef(0);
+
+  const scopeKey = top1UserId > 0 ? `${period}:${rangeStart}:${rangeEnd}:${metric}:${top1UserId}` : "";
+
+  const enqueueRain = useCallback((items: readonly PodiumCommentRecord[], key: string) => {
+    if (items.length === 0) return;
+    const isMobile = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+    const nextDrops = buildRainDrops(items, {
+      maxDrops: isMobile ? 7 : 12,
+      staggerMs: isMobile ? 340 : 260,
+      batchKey: `${key}-${Date.now()}`,
+    });
+    setDrops((prev) => [...prev, ...nextDrops].slice(-18));
+  }, []);
+
+  const handleDropFinished = useCallback((instanceId: string) => {
+    setDrops((prev) => prev.filter((item) => item.instanceId !== instanceId));
+  }, []);
+
+  const handlePreviewLocalDrop = useCallback((
+    localEmoji: { id: string; label: string; format: "webp" | "tgs"; mimeType: string; bytes: ArrayBuffer },
+    targetUserId: number,
+  ) => {
+    localDropSeqRef.current += 1;
+    const seq = localDropSeqRef.current;
+    const previewComment: PodiumCommentRecord = {
+      id: -seq,
+      period,
+      rangeStart,
+      rangeEnd,
+      metric,
+      targetUserId,
+      authorUserId: null,
+      authorLabel: "本机试放",
+      text: localEmoji.label,
+      emojis: [],
+      createdAt: "",
+      canDelete: false,
+    };
+    const localDrops = buildRainDrops([previewComment], {
+      maxDrops: 1,
+      batchKey: `local-${localEmoji.id}-${seq}`,
+      localAssets: [
+        {
+          format: localEmoji.format,
+          bytes: localEmoji.bytes,
+          mimeType: localEmoji.mimeType,
+          label: localEmoji.label,
+        },
+      ],
+    });
+    setDrops((prev) => [...prev, ...localDrops].slice(-18));
+  }, [metric, period, rangeEnd, rangeStart]);
+
+  useEffect(() => {
+    if (!scopeKey || !top1UserId) return;
+
+    let cancelled = false;
+    const query = new URLSearchParams({
+      period,
+      start: rangeStart,
+      end: rangeEnd,
+      metric,
+      targetUserId: String(top1UserId),
+    });
+
+    apiRequest<PodiumCommentsResponse>(`/api/team-podium-comments?${query.toString()}`)
+      .then((res) => {
+        if (cancelled) return;
+        setComments(res.items);
+        setTotalCount(res.totalCount);
+        setLoadedScopeKey(scopeKey);
+        if (autoRainEnabled && res.items.length > 0 && !playedKeysRef.current.has(scopeKey)) {
+          playedKeysRef.current.add(scopeKey);
+          enqueueRain(res.items, scopeKey);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setComments([]);
+        setTotalCount(0);
+        setLoadedScopeKey(scopeKey);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [autoRainEnabled, enqueueRain, metric, period, rangeEnd, rangeStart, scopeKey, top1UserId]);
+
   if (!ranked.some((item) => item.value !== null)) {
     return <p className="empty">本周期暂无已报告用量</p>;
   }
 
-  const podium = ranked.filter((item): item is { member: TeamMember; value: number } => item.value !== null && item.value > 0).slice(0, 3);
   const remaining = ranked.slice(podium.length);
+  const metricText = metric === "requests" ? "请求数" : "Tokens";
+  const isCurrentScopeLoaded = Boolean(scopeKey) && loadedScopeKey === scopeKey;
+  const visibleComments = isCurrentScopeLoaded ? comments : [];
+  const visibleCount = isCurrentScopeLoaded ? totalCount : 0;
+
+  const activeScope: PodiumCommentScope | null = top1
+    ? {
+        period,
+        rangeStart,
+        rangeEnd,
+        metric,
+        targetUserId: top1.userId,
+      }
+    : null;
+
+  const scopeLabel = `${periodLabel}用量榜（${metricText}） · ${rangeStart}${rangeStart !== rangeEnd ? ` 至 ${rangeEnd}` : ""}`;
 
   return <>
-    <PodiumDisplay members={podium} metricLabel={metric === "requests" ? "请求数" : "Tokens"} />
+    <PodiumCommentRain drops={drops} onDropFinished={handleDropFinished} />
+    <PodiumDisplay
+      members={podium}
+      metricLabel={metricText}
+      top1Footer={top1 ? (
+        <button
+          type="button"
+          className={podiumStyles.commentTrigger}
+          onClick={() => setModalOpen(true)}
+          aria-label={visibleCount > 0 ? `查看并给 ${top1.label} 留言（已有 ${visibleCount} 条）` : `给榜首 ${top1.label} 留言`}
+        >
+          <MessageCircle size={13} aria-hidden="true" />
+          <span>{visibleCount > 0 ? `留言 · ${visibleCount}` : "留个言"}</span>
+        </button>
+      ) : undefined}
+    />
+    {modalOpen && top1 && activeScope && (
+      <PodiumCommentModal
+        scope={activeScope}
+        scopeLabel={scopeLabel}
+        targetName={top1.label}
+        targetAvatarUrl={top1.avatarUrl}
+        comments={visibleComments}
+        loading={!isCurrentScopeLoaded}
+        autoRainEnabled={autoRainEnabled}
+        onToggleAutoRain={() => setAutoRainSnapshot(!autoRainEnabled)}
+        onReplayRain={() => {
+          enqueueRain(visibleComments, `${scopeKey}-replay`);
+        }}
+        onPreviewLocalDrop={(localEmoji) => handlePreviewLocalDrop(localEmoji, top1.userId)}
+        onCommentCreated={(comment, nextTotal) => {
+          setComments((prev) => [comment, ...prev]);
+          setTotalCount(nextTotal);
+          setLoadedScopeKey(scopeKey);
+          enqueueRain([comment], `${scopeKey}-new-${comment.id}`);
+        }}
+        onCommentDeleted={(commentId) => {
+          setComments((prev) => prev.filter((item) => item.id !== commentId));
+          setTotalCount((prev) => Math.max(0, prev - 1));
+        }}
+        onClose={() => setModalOpen(false)}
+      />
+    )}
     {remaining.length > 0 && <ol className={styles.ranking} role="list" start={podium.length + 1}>{remaining.map(({ member, value }, index) => {
     const actualRank = index + podium.length + 1;
     const partial = metric === "requests" ? member.partialRequests : member.partialTokens;
@@ -232,7 +438,14 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
           </div>
         </div>
       </div>
-      <UsageRanking users={data.users} metric={metric} />
+      <UsageRanking
+        users={data.users}
+        metric={metric}
+        period={data.period}
+        rangeStart={data.start}
+        rangeEnd={data.end}
+        periodLabel={label}
+      />
     </section>
     <section className={styles.section} aria-labelledby="spend-ranking-heading">
       <div className={styles.sectionHeader}><h2 id="spend-ranking-heading">{label}花费榜</h2>
