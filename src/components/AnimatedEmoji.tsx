@@ -1,17 +1,16 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { AnimationItem } from "lottie-web";
-import { getPodiumEmoji } from "@/lib/podium-emojis";
+import { getPodiumEmoji, type CustomEmojiFormat } from "@/lib/podium-emojis";
 
 type LottieData = Record<string, unknown>;
 
 const emojiDataCache = new Map<string, Promise<LottieData>>();
 
-async function decodeTgsResponse(response: Response): Promise<LottieData> {
-  const buffer = await response.arrayBuffer();
+async function decodeTgsBytes(buffer: ArrayBuffer): Promise<LottieData> {
   const bytes = new Uint8Array(buffer);
-
   const isGzip = bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
   if (isGzip) {
     if (typeof DecompressionStream === "undefined") {
@@ -21,7 +20,6 @@ async function decodeTgsResponse(response: Response): Promise<LottieData> {
     const jsonText = await new Response(stream).text();
     return JSON.parse(jsonText) as LottieData;
   }
-
   const text = new TextDecoder().decode(bytes);
   return JSON.parse(text) as LottieData;
 }
@@ -31,9 +29,9 @@ function loadEmojiAnimationData(assetPath: string): Promise<LottieData> {
   if (cached) return cached;
 
   const promise = fetch(assetPath, { cache: "force-cache" })
-    .then((res) => {
+    .then(async (res) => {
       if (!res.ok) throw new Error(`Failed to fetch ${assetPath}: ${res.status}`);
-      return decodeTgsResponse(res);
+      return decodeTgsBytes(await res.arrayBuffer());
     })
     .catch((error) => {
       emojiDataCache.delete(assetPath);
@@ -51,8 +49,17 @@ function cloneLottieData(data: LottieData): LottieData {
   return JSON.parse(JSON.stringify(data)) as LottieData;
 }
 
+export interface CustomEmojiAssetInput {
+  format: CustomEmojiFormat;
+  assetUrl?: string;
+  bytes?: ArrayBuffer;
+  mimeType?: string;
+  label?: string;
+}
+
 interface AnimatedEmojiProps {
   emojiId: string;
+  customAsset?: CustomEmojiAssetInput;
   size?: number;
   loop?: boolean;
   autoplay?: boolean;
@@ -62,6 +69,7 @@ interface AnimatedEmojiProps {
 
 export function AnimatedEmoji({
   emojiId,
+  customAsset,
   size = 28,
   loop = true,
   autoplay = true,
@@ -73,11 +81,30 @@ export function AnimatedEmoji({
   const animRef = useRef<AnimationItem | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
 
-  const assetPath = def?.assetPath;
+  const isRasterCustom = customAsset?.format === "webp";
+  const tgsAssetUrl = customAsset
+    ? (customAsset.format === "tgs" ? customAsset.assetUrl : undefined)
+    : def?.assetPath;
+  const tgsBytes = customAsset?.format === "tgs" ? customAsset.bytes : undefined;
+  const rasterBytes = isRasterCustom ? customAsset?.bytes : undefined;
+  const rasterMime = customAsset?.mimeType || "image/webp";
 
   useEffect(() => {
-    if (!assetPath) return;
+    if (!rasterBytes) {
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([rasterBytes], { type: rasterMime }));
+    const timer = window.setTimeout(() => setBlobUrl(url), 0);
+    return () => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(url);
+    };
+  }, [rasterBytes, rasterMime]);
+
+  useEffect(() => {
+    if (isRasterCustom || (!tgsAssetUrl && !tgsBytes)) return;
 
     let cancelled = false;
     const prefersReduced =
@@ -87,9 +114,13 @@ export function AnimatedEmoji({
 
     const shouldPlayImmediately = !prefersReduced && autoplay && !hoverPlay;
 
+    const dataPromise = tgsBytes
+      ? decodeTgsBytes(tgsBytes)
+      : loadEmojiAnimationData(tgsAssetUrl!);
+
     Promise.all([
       import("lottie-web/build/player/lottie_svg"),
-      loadEmojiAnimationData(assetPath),
+      dataPromise,
     ])
       .then(([lottieModule, data]) => {
         if (cancelled || !containerRef.current) return;
@@ -120,7 +151,7 @@ export function AnimatedEmoji({
       animRef.current?.destroy();
       animRef.current = null;
     };
-  }, [assetPath, autoplay, hoverPlay, loop]);
+  }, [autoplay, hoverPlay, isRasterCustom, loop, tgsAssetUrl, tgsBytes]);
 
   function handleActivate() {
     if (!hoverPlay) return;
@@ -139,8 +170,52 @@ export function AnimatedEmoji({
     animRef.current?.goToAndStop(0, true);
   }
 
+  const label = customAsset?.label ?? def?.label ?? "动态表情";
   const fallbackChar = def?.char ?? "✨";
-  const label = def?.label ?? "动态表情";
+
+  if (isRasterCustom) {
+    const src = customAsset?.assetUrl || (rasterBytes ? blobUrl : null);
+    return (
+      <span
+        className={className}
+        role="img"
+        aria-label={label}
+        title={label}
+        style={{
+          position: "relative",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: size,
+          height: size,
+          flexShrink: 0,
+          lineHeight: 1,
+          verticalAlign: "middle",
+        }}
+      >
+        {src ? (
+          <Image
+            src={src}
+            alt={label}
+            width={size}
+            height={size}
+            unoptimized
+            style={{
+              width: size,
+              height: size,
+              objectFit: "contain",
+              borderRadius: 4,
+              display: "block",
+            }}
+          />
+        ) : (
+          <span aria-hidden="true" style={{ fontSize: Math.round(size * 0.72), userSelect: "none" }}>
+            {fallbackChar}
+          </span>
+        )}
+      </span>
+    );
+  }
 
   return (
     <span

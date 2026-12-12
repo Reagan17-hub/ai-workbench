@@ -58,6 +58,12 @@ describe("podium comment visual-width validation", () => {
     expect(MAX_COMMENT_EMOJIS).toBe(3);
 
     expect(validatePodiumCommentPayload({ text: "hi", emojis: ["unknown_emoji"] }).ok).toBe(false);
+    expect(validatePodiumCommentPayload({ text: "", emojis: ["custom:1", "1f389"] })).toMatchObject({
+      ok: true,
+      emojis: ["custom:1", "1f389"],
+    });
+    expect(validatePodiumCommentPayload({ text: "", emojis: ["custom:0"] }).ok).toBe(false);
+    expect(validatePodiumCommentPayload({ text: "", emojis: ["custom:abc"] }).ok).toBe(false);
     expect(validatePodiumCommentPayload({ text: "   \n ", emojis: [] }).ok).toBe(false);
   });
 });

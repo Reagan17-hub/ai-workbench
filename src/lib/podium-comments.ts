@@ -1,4 +1,8 @@
-import { PODIUM_EMOJI_MAP } from "@/lib/podium-emojis";
+import {
+  isCustomEmojiToken,
+  PODIUM_EMOJI_MAP,
+  type ResolvedCommentEmoji,
+} from "@/lib/podium-emojis";
 import type { UsagePeriod } from "@/lib/usage-analytics";
 
 export const PODIUM_METRICS = ["tokens", "requests"] as const;
@@ -30,6 +34,7 @@ export interface PodiumCommentRecord {
   authorAvatarUrl?: string;
   text: string;
   emojis: string[];
+  resolvedEmojis?: ResolvedCommentEmoji[];
   createdAt: string;
   canDelete: boolean;
 }
@@ -120,7 +125,7 @@ export function validatePodiumCommentPayload(input: {
 
   const emojis: string[] = [];
   for (const rawId of rawEmojis) {
-    if (typeof rawId !== "string" || !PODIUM_EMOJI_MAP.has(rawId)) {
+    if (typeof rawId !== "string" || (!PODIUM_EMOJI_MAP.has(rawId) && !isCustomEmojiToken(rawId))) {
       return {
         ok: false,
         error: "包含未收录的表情包",

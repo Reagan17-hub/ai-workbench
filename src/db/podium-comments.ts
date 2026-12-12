@@ -1,4 +1,5 @@
 import { boardAvatarUrl, getIdentityDb } from "@/db/identity";
+import { getServerCustomEmojisByIds } from "@/db/podium-custom-emojis";
 import {
   MAX_COMMENTS_PER_BUCKET_PER_USER,
   MAX_COMMENTS_PER_MINUTE,
@@ -10,7 +11,12 @@ import {
   type PodiumCommentsResponse,
   type PodiumMetric,
 } from "@/lib/podium-comments";
-import { PODIUM_EMOJI_MAP } from "@/lib/podium-emojis";
+import {
+  isCustomEmojiToken,
+  parseCustomEmojiId,
+  PODIUM_EMOJI_MAP,
+  type ResolvedCommentEmoji,
+} from "@/lib/podium-emojis";
 import { usagePeriods, type UsagePeriod } from "@/lib/usage-analytics";
 import { isCalendarDate } from "@/lib/validation";
 
@@ -48,15 +54,53 @@ function parseStoredEmojis(raw: unknown): string[] {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((id): id is string => typeof id === "string" && PODIUM_EMOJI_MAP.has(id));
+    return parsed.filter(
+      (id): id is string => typeof id === "string" && (PODIUM_EMOJI_MAP.has(id) || isCustomEmojiToken(id)),
+    );
   } catch {
     return [];
   }
 }
 
+function resolveEmojiTokens(
+  tokens: readonly string[],
+  customMap: ReadonlyMap<number, { id: number; label: string; format: "webp" | "tgs"; assetUrl: string }>,
+): ResolvedCommentEmoji[] {
+  const resolved: ResolvedCommentEmoji[] = [];
+  for (const token of tokens) {
+    const builtin = PODIUM_EMOJI_MAP.get(token);
+    if (builtin) {
+      resolved.push({
+        id: builtin.id,
+        kind: "default",
+        format: "tgs",
+        label: builtin.label,
+        assetUrl: builtin.assetPath,
+        fallbackChar: builtin.char,
+      });
+      continue;
+    }
+    const customId = parseCustomEmojiId(token);
+    if (customId !== null) {
+      const custom = customMap.get(customId);
+      if (custom) {
+        resolved.push({
+          id: token,
+          kind: "custom",
+          format: custom.format,
+          label: custom.label,
+          assetUrl: custom.assetUrl,
+        });
+      }
+    }
+  }
+  return resolved;
+}
+
 function mapCommentRow(
   row: Record<string, unknown>,
   viewer: { userId: number; isAdmin: boolean },
+  customMap: ReadonlyMap<number, { id: number; label: string; format: "webp" | "tgs"; assetUrl: string }>,
 ): PodiumCommentRecord {
   const authorUserId = row.author_user_id == null ? null : Number(row.author_user_id);
   const liveUserId = row.live_user_id == null ? null : Number(row.live_user_id);
@@ -71,6 +115,8 @@ function mapCommentRow(
     ? boardAvatarUrl(liveUserId, liveAvatarData)
     : undefined;
 
+  const emojis = parseStoredEmojis(row.emojis_json);
+
   return {
     id: Number(row.id),
     period: String(row.period) as UsagePeriod,
@@ -82,7 +128,8 @@ function mapCommentRow(
     authorLabel,
     ...(authorAvatarUrl ? { authorAvatarUrl } : {}),
     text: String(row.text ?? ""),
-    emojis: parseStoredEmojis(row.emojis_json),
+    emojis,
+    resolvedEmojis: resolveEmojiTokens(emojis, customMap),
     createdAt: String(row.created_at ?? ""),
     canDelete: (authorUserId !== null && authorUserId === viewer.userId) || viewer.isAdmin,
   };
@@ -127,8 +174,17 @@ export function listPodiumComments(
     scope.targetUserId,
   ) as { count?: number } | undefined;
 
+  const customIds: number[] = [];
+  for (const row of rows) {
+    for (const token of parseStoredEmojis(row.emojis_json)) {
+      const customId = parseCustomEmojiId(token);
+      if (customId !== null) customIds.push(customId);
+    }
+  }
+  const customMap = getServerCustomEmojisByIds(customIds);
+
   return {
-    items: rows.map((row) => mapCommentRow(row, viewer)),
+    items: rows.map((row) => mapCommentRow(row, viewer, customMap)),
     totalCount: Number(countRow?.count ?? 0),
   };
 }
@@ -159,6 +215,16 @@ export function createPodiumComment(
     const targetExists = db.prepare("SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL").get(input.targetUserId);
     if (!targetExists) {
       throw new PodiumCommentValidationError("找不到该排行成员");
+    }
+
+    const customIds = validated.emojis
+      .map((token) => parseCustomEmojiId(token))
+      .filter((id): id is number => id !== null);
+    const customMap = getServerCustomEmojisByIds(customIds);
+    for (const customId of customIds) {
+      if (!customMap.has(customId)) {
+        throw new PodiumCommentValidationError("包含不存在或已删除的自制表情");
+      }
     }
 
     const minuteRow = db.prepare(
@@ -232,7 +298,7 @@ export function createPodiumComment(
     }
 
     return {
-      item: mapCommentRow(row, { userId: input.authorUserId, isAdmin: Boolean(input.authorIsAdmin) }),
+      item: mapCommentRow(row, { userId: input.authorUserId, isAdmin: Boolean(input.authorIsAdmin) }, customMap),
       totalCount: Number(countRow?.count ?? 1),
     };
   } catch (error) {

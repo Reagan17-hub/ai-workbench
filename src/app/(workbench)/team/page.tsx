@@ -99,6 +99,7 @@ function UsageRanking({
   const [totalCount, setTotalCount] = useState(0);
   const [drops, setDrops] = useState<PodiumRainDrop[]>([]);
   const playedKeysRef = useRef<Set<string>>(new Set());
+  const localDropSeqRef = useRef(0);
 
   const scopeKey = top1UserId > 0 ? `${period}:${rangeStart}:${rangeEnd}:${metric}:${top1UserId}` : "";
 
@@ -116,6 +117,41 @@ function UsageRanking({
   const handleDropFinished = useCallback((instanceId: string) => {
     setDrops((prev) => prev.filter((item) => item.instanceId !== instanceId));
   }, []);
+
+  const handlePreviewLocalDrop = useCallback((
+    localEmoji: { id: string; label: string; format: "webp" | "tgs"; mimeType: string; bytes: ArrayBuffer },
+    targetUserId: number,
+  ) => {
+    localDropSeqRef.current += 1;
+    const seq = localDropSeqRef.current;
+    const previewComment: PodiumCommentRecord = {
+      id: -seq,
+      period,
+      rangeStart,
+      rangeEnd,
+      metric,
+      targetUserId,
+      authorUserId: null,
+      authorLabel: "本机试放",
+      text: localEmoji.label,
+      emojis: [],
+      createdAt: "",
+      canDelete: false,
+    };
+    const localDrops = buildRainDrops([previewComment], {
+      maxDrops: 1,
+      batchKey: `local-${localEmoji.id}-${seq}`,
+      localAssets: [
+        {
+          format: localEmoji.format,
+          bytes: localEmoji.bytes,
+          mimeType: localEmoji.mimeType,
+          label: localEmoji.label,
+        },
+      ],
+    });
+    setDrops((prev) => [...prev, ...localDrops].slice(-18));
+  }, [metric, period, rangeEnd, rangeStart]);
 
   useEffect(() => {
     if (!scopeKey || !top1UserId) return;
@@ -204,6 +240,7 @@ function UsageRanking({
         onReplayRain={() => {
           enqueueRain(visibleComments, `${scopeKey}-replay`);
         }}
+        onPreviewLocalDrop={(localEmoji) => handlePreviewLocalDrop(localEmoji, top1.userId)}
         onCommentCreated={(comment, nextTotal) => {
           setComments((prev) => [comment, ...prev]);
           setTotalCount(nextTotal);

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, type CSSProperties } from "react";
-import { AnimatedEmoji } from "@/components/AnimatedEmoji";
+import { AnimatedEmoji, type CustomEmojiAssetInput } from "@/components/AnimatedEmoji";
 import type { PodiumCommentRecord } from "@/lib/podium-comments";
 import styles from "./PodiumCommentRain.module.css";
 
 export interface PodiumRainDrop {
   instanceId: string;
   comment: PodiumCommentRecord;
+  localAssets?: CustomEmojiAssetInput[];
   lanePercent: number;
   delayMs: number;
   durationMs: number;
@@ -18,35 +19,31 @@ export interface PodiumRainDrop {
 
 export function buildRainDrops(
   comments: readonly PodiumCommentRecord[],
-  options?: { maxDrops?: number; staggerMs?: number; batchKey?: string },
+  options?: { maxDrops?: number; staggerMs?: number; batchKey?: string; localAssets?: CustomEmojiAssetInput[] },
 ): PodiumRainDrop[] {
   const maxDrops = options?.maxDrops ?? 12;
-  const staggerMs = options?.staggerMs ?? 280;
+  const staggerMs = options?.staggerMs ?? 420;
   const batchKey = options?.batchKey ?? String(Date.now());
   const selected = comments.slice(0, maxDrops);
   if (selected.length === 0) return [];
 
-  // Shuffled horizontal lanes between 12% and 88% to spread bubbles cleanly across the viewport.
-  const laneCount = Math.max(selected.length, 6);
-  const lanes = Array.from({ length: laneCount }, (_, idx) => {
-    const ratio = laneCount === 1 ? 0.5 : idx / (laneCount - 1);
-    return Math.round(14 + ratio * 72);
-  });
-  for (let i = lanes.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [lanes[i], lanes[j]] = [lanes[j], lanes[i]];
-  }
+  // Spread drops across alternating left/right/center lanes to minimize mid-air collisions.
+  const laneAnchors = [18, 78, 36, 62, 26, 84, 50];
+  const jitterOffset = Math.floor(Math.random() * laneAnchors.length);
 
   return selected.map((comment, idx) => {
-    const durationMs = 4600 + Math.round(Math.random() * 1900);
-    const delayMs = idx === 0 ? 0 : idx * staggerMs + Math.round(Math.random() * 140);
-    const swayPx = (idx % 2 === 0 ? 1 : -1) * (12 + Math.round(Math.random() * 16));
-    const tiltStartDeg = (idx % 2 === 0 ? -1 : 1) * (2 + Math.round(Math.random() * 3));
+    const baseLane = laneAnchors[(idx + jitterOffset) % laneAnchors.length];
+    const lanePercent = Math.max(14, Math.min(86, baseLane + Math.round((Math.random() - 0.5) * 6)));
+    const durationMs = 4900 + Math.round(Math.random() * 650);
+    const delayMs = idx === 0 ? 0 : idx * staggerMs + Math.round(Math.random() * 90);
+    const swayPx = (idx % 2 === 0 ? 1 : -1) * (10 + Math.round(Math.random() * 12));
+    const tiltStartDeg = (idx % 2 === 0 ? -1 : 1) * (2 + Math.round(Math.random() * 2));
     const tiltMidDeg = -tiltStartDeg;
     return {
       instanceId: `${batchKey}-${comment.id}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
       comment,
-      lanePercent: lanes[idx % lanes.length],
+      ...(options?.localAssets ? { localAssets: options.localAssets } : {}),
+      lanePercent,
       delayMs,
       durationMs,
       swayPx,
@@ -70,7 +67,8 @@ function RainDroplet({
     return () => window.clearTimeout(timer);
   }, [drop.delayMs, drop.durationMs, drop.instanceId, onFinished]);
 
-  const isEmojiOnly = !drop.comment.text && drop.comment.emojis.length > 0;
+  const emojiCount = drop.localAssets?.length ?? drop.comment.resolvedEmojis?.length ?? drop.comment.emojis.length;
+  const isEmojiOnly = !drop.comment.text && emojiCount > 0;
   const emojiSize = isEmojiOnly ? 36 : 26;
 
   const style = {
@@ -89,7 +87,37 @@ function RainDroplet({
       onAnimationEnd={() => onFinished(drop.instanceId)}
     >
       <div className={`${styles.pill}${isEmojiOnly ? ` ${styles.emojiOnlyPill}` : ""}`}>
-        {drop.comment.emojis.length > 0 && (
+        {drop.localAssets && drop.localAssets.length > 0 ? (
+          <span className={styles.emojis}>
+            {drop.localAssets.map((asset, idx) => (
+              <AnimatedEmoji
+                key={`${drop.instanceId}-local-${idx}`}
+                emojiId={`local-${idx}`}
+                customAsset={asset}
+                size={emojiSize}
+                loop
+                autoplay
+              />
+            ))}
+          </span>
+        ) : drop.comment.resolvedEmojis && drop.comment.resolvedEmojis.length > 0 ? (
+          <span className={styles.emojis}>
+            {drop.comment.resolvedEmojis.map((item, idx) => (
+              <AnimatedEmoji
+                key={`${drop.instanceId}-r-${idx}`}
+                emojiId={item.id}
+                customAsset={item.kind === "custom" ? {
+                  format: item.format,
+                  assetUrl: item.assetUrl,
+                  label: item.label,
+                } : undefined}
+                size={emojiSize}
+                loop
+                autoplay
+              />
+            ))}
+          </span>
+        ) : drop.comment.emojis.length > 0 ? (
           <span className={styles.emojis}>
             {drop.comment.emojis.map((emojiId, idx) => (
               <AnimatedEmoji
@@ -101,7 +129,7 @@ function RainDroplet({
               />
             ))}
           </span>
-        )}
+        ) : null}
         {(drop.comment.text || drop.comment.authorLabel) && (
           <span className={styles.body}>
             {drop.comment.text && <span className={styles.text}>{drop.comment.text}</span>}

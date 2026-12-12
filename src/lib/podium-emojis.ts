@@ -1,4 +1,5 @@
 export type PodiumEmojiCategory = "celebrate" | "respect" | "fun" | "vibe";
+export type CustomEmojiFormat = "webp" | "tgs";
 
 export interface PodiumEmojiDef {
   id: string;
@@ -8,12 +9,73 @@ export interface PodiumEmojiDef {
   assetPath: string;
 }
 
-export const PODIUM_EMOJI_CATEGORIES: readonly { id: PodiumEmojiCategory; label: string }[] = [
-  { id: "celebrate", label: "庆祝" },
-  { id: "respect", label: "膜拜" },
-  { id: "fun", label: "整活" },
-  { id: "vibe", label: "氛围" },
+export const PODIUM_EMOJI_TABS = [
+  { id: "default", label: "默认" },
+  { id: "custom", label: "自制分享" },
 ] as const;
+
+export type PodiumEmojiTab = (typeof PODIUM_EMOJI_TABS)[number]["id"];
+
+export const MAX_CUSTOM_EMOJIS_PER_USER = 5;
+export const MAX_CUSTOM_EMOJI_BYTES = 2 * 1024 * 1024;
+export const MAX_CUSTOM_TGS_BYTES = 512 * 1024;
+export const MAX_CUSTOM_EMOJI_LABEL_LENGTH = 12;
+export const MAX_LOCAL_CUSTOM_EMOJIS = 24;
+export const CUSTOM_EMOJI_ACCEPT = ".png,.webp,.gif,.tgs,image/png,image/webp,image/gif";
+export const CUSTOM_EMOJI_FORMAT_HINT = "支持 PNG、WebP、GIF 动图或 Telegram .tgs（≤ 2 MB，.tgs ≤ 512 KB）";
+
+export const CUSTOM_EMOJI_TOKEN_RE = /^custom:([1-9]\d*)$/;
+
+export function isCustomEmojiToken(id: string): boolean {
+  return CUSTOM_EMOJI_TOKEN_RE.test(id);
+}
+
+export function parseCustomEmojiId(id: string): number | null {
+  const match = CUSTOM_EMOJI_TOKEN_RE.exec(id);
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+export function formatCustomEmojiToken(id: number): string {
+  return `custom:${id}`;
+}
+
+export function sanitizeCustomEmojiLabel(raw: string): string {
+  const cleaned = raw
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "自制表情";
+  return Array.from(cleaned).slice(0, MAX_CUSTOM_EMOJI_LABEL_LENGTH).join("").trim() || "自制表情";
+}
+
+export interface ServerCustomEmojiRecord {
+  id: number;
+  token: string;
+  label: string;
+  format: CustomEmojiFormat;
+  assetUrl: string;
+  ownerUserId: number;
+  ownerLabel: string;
+  createdAt: string;
+  canDelete: boolean;
+}
+
+export interface ServerCustomEmojisResponse {
+  items: ServerCustomEmojiRecord[];
+  myCount: number;
+  maxPerUser: number;
+}
+
+export interface ResolvedCommentEmoji {
+  id: string;
+  kind: "default" | "custom";
+  format: CustomEmojiFormat;
+  label: string;
+  assetUrl: string;
+  fallbackChar?: string;
+}
 
 const RAW_EMOJIS: readonly Omit<PodiumEmojiDef, "assetPath">[] = [
   { id: "1f389", char: "🎉", label: "拉花庆祝", category: "celebrate" },

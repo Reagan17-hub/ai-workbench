@@ -441,6 +441,278 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
   gap: 6px;
+  max-height: 176px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pickerHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quotaPill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #526365;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 62%);
+  border: 1px solid rgb(24 35 37 / 8%);
+}
+
+.customArea {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px;
+  border-radius: 12px;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.customAreaDragging {
+  background: rgb(22 104 93 / 10%);
+  box-shadow: inset 0 0 0 2px #16685d;
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  border: 1.5px dashed rgb(22 104 93 / 34%);
+  background: rgb(255 255 255 / 56%);
+  color: #182325;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+
+.dropzone:hover,
+.dropzoneActive {
+  border-color: #16685d;
+  background: rgb(230 243 238 / 72%);
+}
+
+.dropzoneTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #16685d;
+}
+
+.dropzoneHint {
+  font-size: 11px;
+  color: #526365;
+}
+
+.stagedCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 78%);
+  border: 1px solid rgb(22 104 93 / 28%);
+}
+
+.stagedInfo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stagedNameInput {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(24 35 37 / 16%);
+  background: rgb(255 255 255 / 90%);
+  color: #182325;
+  font-size: 12.5px;
+}
+
+.stagedActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.stagedBtnSecondary,
+.stagedBtnPrimary,
+.stagedBtnCancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.stagedBtnSecondary {
+  border: 1px solid rgb(24 35 37 / 16%);
+  background: rgb(255 255 255 / 88%);
+  color: #182325;
+}
+
+.stagedBtnSecondary:hover:not(:disabled) {
+  background: rgb(235 242 240);
+}
+
+.stagedBtnPrimary {
+  border: none;
+  background: #16685d;
+  color: #ffffff;
+}
+
+.stagedBtnPrimary:hover:not(:disabled) {
+  background: #11544b;
+}
+
+.stagedBtnCancel {
+  border: none;
+  background: transparent;
+  color: #6b7d7f;
+}
+
+.stagedBtnSecondary:disabled,
+.stagedBtnPrimary:disabled,
+.stagedBtnCancel:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.customSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.customSectionTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #526365;
+}
+
+.customGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 6px;
+}
+
+.customItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px 5px;
+  border-radius: 11px;
+  border: 1px solid rgb(24 35 37 / 8%);
+  background: rgb(255 255 255 / 58%);
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.customItem:hover {
+  background: rgb(255 255 255 / 92%);
+  border-color: rgb(22 104 93 / 28%);
+}
+
+.customItemSelected {
+  background: rgb(230 243 238 / 92%);
+  border-color: rgb(22 104 93 / 44%);
+}
+
+.customItemBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.customItemBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.customItemLabel {
+  width: 100%;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: #2f4244;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.customItemSub {
+  font-size: 9.5px;
+  color: #6b7d7f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.customItemControls {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.customItem:hover .customItemControls,
+.customItem:focus-within .customItemControls {
+  opacity: 1;
+}
+
+.miniIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: none;
+  background: rgb(255 255 255 / 92%);
+  color: #526365;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+
+.miniIconBtn:hover:not(:disabled) {
+  color: #16685d;
+  background: #ffffff;
+}
+
+.miniIconBtnDanger:hover:not(:disabled) {
+  color: #a93638;
 }
 
 .emojiCell {
@@ -670,6 +942,75 @@
   .emojiCellSelected {
     background: rgb(22 104 93 / 44%);
     border-color: rgb(183 230 204 / 42%);
+  }
+
+  .quotaPill {
+    color: #b7ccc9;
+    background: rgb(255 255 255 / 8%);
+    border-color: rgb(255 255 255 / 12%);
+  }
+
+  .dropzone {
+    border-color: rgb(111 215 191 / 36%);
+    background: rgb(255 255 255 / 5%);
+    color: #edf4f2;
+  }
+
+  .dropzone:hover,
+  .dropzoneActive {
+    border-color: #5bc7b4;
+    background: rgb(22 104 93 / 26%);
+  }
+
+  .dropzoneTitle {
+    color: #8fe8d3;
+  }
+
+  .dropzoneHint,
+  .customSectionTitle,
+  .customItemSub {
+    color: #9bb1ae;
+  }
+
+  .stagedCard {
+    background: rgb(20 34 38 / 86%);
+    border-color: rgb(111 215 191 / 34%);
+  }
+
+  .stagedNameInput {
+    background: rgb(14 22 25 / 80%);
+    border-color: rgb(255 255 255 / 16%);
+    color: #edf4f2;
+  }
+
+  .stagedBtnSecondary {
+    background: rgb(255 255 255 / 10%);
+    border-color: rgb(255 255 255 / 16%);
+    color: #edf4f2;
+  }
+
+  .customItem {
+    background: rgb(255 255 255 / 6%);
+    border-color: rgb(255 255 255 / 10%);
+  }
+
+  .customItem:hover {
+    background: rgb(255 255 255 / 14%);
+    border-color: rgb(183 230 204 / 32%);
+  }
+
+  .customItemSelected {
+    background: rgb(22 104 93 / 42%);
+    border-color: rgb(183 230 204 / 42%);
+  }
+
+  .customItemLabel {
+    color: #dcebe8;
+  }
+
+  .miniIconBtn {
+    background: rgb(16 25 29 / 90%);
+    color: #b7ccc9;
   }
 
   .errorBanner {

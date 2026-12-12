@@ -1,17 +1,17 @@
 .overlay {
   position: fixed;
-  inset: 0;
+  inset: 64px 0 0;
   pointer-events: none;
-  z-index: 45;
+  z-index: 15;
   overflow: hidden;
   user-select: none;
 }
 
 .droplet {
   position: fixed;
-  top: -120px;
+  top: 0;
   left: var(--drop-x, 50%);
-  transform: translate3d(-50%, 0, 0);
+  transform: translate3d(-50%, -90px, 0);
   will-change: transform, opacity;
   animation: podiumFall var(--drop-duration, 5.2s) cubic-bezier(0.24, 0.08, 0.28, 1) var(--drop-delay, 0ms) forwards;
 }
@@ -73,23 +73,23 @@
 @keyframes podiumFall {
   0% {
     opacity: 0;
-    transform: translate3d(-50%, 0, 0) rotate(var(--drop-tilt-start, -4deg)) scale(0.9);
+    transform: translate3d(-50%, -80px, 0) rotate(var(--drop-tilt-start, -4deg)) scale(0.92);
   }
   10% {
     opacity: 1;
-    transform: translate3d(calc(-50% + var(--drop-sway, 16px)), 12vh, 0) rotate(var(--drop-tilt-mid, 3deg)) scale(1);
+    transform: translate3d(calc(-50% + var(--drop-sway, 14px)), 8vh, 0) rotate(var(--drop-tilt-mid, 3deg)) scale(1);
   }
   45% {
     opacity: 1;
-    transform: translate3d(calc(-50% - var(--drop-sway, 16px)), 48vh, 0) rotate(var(--drop-tilt-start, -2deg)) scale(1);
+    transform: translate3d(calc(-50% - var(--drop-sway, 14px)), 44vh, 0) rotate(var(--drop-tilt-start, -2deg)) scale(1);
   }
   82% {
     opacity: 0.94;
-    transform: translate3d(calc(-50% + calc(var(--drop-sway, 16px) * 0.6)), 84vh, 0) rotate(var(--drop-tilt-mid, 2deg)) scale(0.98);
+    transform: translate3d(calc(-50% + calc(var(--drop-sway, 14px) * 0.6)), 78vh, 0) rotate(var(--drop-tilt-mid, 2deg)) scale(0.98);
   }
   100% {
     opacity: 0;
-    transform: translate3d(-50%, 106vh, 0) rotate(0deg) scale(0.94);
+    transform: translate3d(-50%, 98vh, 0) rotate(0deg) scale(0.94);
   }
 }
 
