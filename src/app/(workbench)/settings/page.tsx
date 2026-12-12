@@ -272,7 +272,7 @@ export default function SettingsPage() {
     try {
       await apiRequest("/api/profile", { method: "PATCH", body: JSON.stringify({ hideTeamSpend: next }) });
       await refresh();
-      toast.success(next ? "已在团队榜中对其他成员隐藏你的花费金额" : "已恢复在团队榜中展示花费金额");
+      toast.success(next ? "已在团队排行和模型调用榜中对其他成员隐藏花费" : "已恢复在团队排行和模型调用榜中展示花费");
     } catch (cause) {
       toast.error(parseError(cause).message);
     } finally {
@@ -304,18 +304,25 @@ export default function SettingsPage() {
         <div className="panel-header"><div><h2 id="profile-heading">团队资料</h2><p>团队榜使用代号展示，不公开账户名称和登录用户名。</p></div><UserRound size={21} aria-hidden="true" /></div>
         {data.profile.userId > 0 && <ProfileAvatar profile={data.profile} refresh={refresh} />}
         <form className="form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <div className="field"><label htmlFor="profile-alias">团队代号</label><input id="profile-alias" aria-describedby="profile-alias-hint" maxLength={32} disabled={saving || !data.profile.username} value={currentAlias} onChange={(event) => setAlias(event.target.value)} placeholder="例如：北极星" autoComplete="nickname" /><span className="profile-hint" id="profile-alias-hint">最多 32 个字符，团队内唯一。留空时显示为「成员 NN」。</span></div>
-          <div className="form-actions"><button className="button primary" disabled={saving || (alias === null)}><Save size={15} aria-hidden="true" />{saving ? "保存中" : "保存团队代号"}</button></div>
+          <div className="field profile-alias-field">
+            <label htmlFor="profile-alias">团队代号</label>
+            <input id="profile-alias" aria-describedby="profile-alias-hint" maxLength={32} disabled={saving || !data.profile.username} value={currentAlias} onChange={(event) => setAlias(event.target.value)} placeholder="例如：北极星" autoComplete="nickname" />
+            <span className="profile-hint" id="profile-alias-hint">最多 32 个字符，团队内唯一。留空时显示为「成员 NN」。</span>
+            <button className="button primary" disabled={saving || alias === null}><Save size={15} aria-hidden="true" />{saving ? "保存中" : "保存团队代号"}</button>
+          </div>
         </form>
         {data.profile.userId > 0 && (
-          <label className="field" style={{ marginTop: 12, flexDirection: "row", alignItems: "center", gap: 8, cursor: "pointer" }}>
+          <label className="check-label profile-privacy">
             <input
               type="checkbox"
+              aria-labelledby="profile-privacy-title"
+              aria-describedby="profile-privacy-hint"
               checked={data.profile.hideTeamSpend}
               disabled={savingPrivacy}
               onChange={(event) => void toggleHideSpend(event.target.checked)}
             />
-            <span>在团队排行和模型调用榜对其他成员隐藏我的实际及估算花费（仍参与请求数与 Token 排行）</span>
+            <strong id="profile-privacy-title">对其他成员隐藏我的花费</strong>
+            <span className="profile-hint" id="profile-privacy-hint">开启后，团队排行和模型调用榜会隐藏实际花费和估算花费。你仍参与请求数和 Token 排行。</span>
           </label>
         )}
       </section>
@@ -337,7 +344,7 @@ export default function SettingsPage() {
         <div className="form">
           <div className="profile-security-row"><span>会话策略</span><strong>7 天，退出即撤销</strong></div>
           <div className="notice">可在顶栏点击「切换账号」退出并登录其他用户。忘记密码时联系管理员重设；重设会立即撤销旧会话。</div>
-          <div className="notice">团队榜对其他成员展示你的团队代号及周期用量、花费汇总；不会显示你的账户名称、余额或凭据。</div>
+          <div className="notice">团队榜会展示你的团队代号和周期用量。你可以在「团队资料」中对其他成员隐藏花费。团队榜不会显示你的账户名称、余额或凭据。</div>
         </div>
       </section>
     </div>
