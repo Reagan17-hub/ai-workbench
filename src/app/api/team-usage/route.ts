@@ -112,7 +112,7 @@ export async function GET(request: Request) {
     return {
       label: teamAlias || `成员 ${String(id).padStart(2, "0")}`,
       userId: id,
-      ...getBoardProfile(id),
+      ...getBoardProfile(id, end < today ? end : undefined),
       ...visibleBase,
       ...(hideSpendForViewer ? { spendHidden: true } : {}),
       ...(gem ? { apiRequests: base.requests, apiTokens: base.tokens, gemini: gem } : {}),

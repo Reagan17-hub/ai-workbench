@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, MessageCircle } from "lucide-react";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
+import { ChevronDown, MessageCircle, Trophy } from "lucide-react";
 import { useApi } from "@/components/ClientPage";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { PodiumDisplay } from "@/components/PodiumDisplay";
@@ -9,8 +10,9 @@ import podiumStyles from "@/components/PodiumDisplay.module.css";
 import { PodiumCommentModal } from "@/components/PodiumCommentModal";
 import { buildRainDrops, PodiumCommentRain, type PodiumRainDrop } from "@/components/PodiumCommentRain";
 import { AvatarDisplay } from "@/components/AvatarDisplay";
-import { YesterdayChampion } from "@/components/YesterdayChampion";
+import { DailyChampionCard } from "@/components/DailyChampionCard";
 import { ChampionQuoteDialog } from "@/components/ChampionQuoteDialog";
+import type { ChampionStatus } from "@/lib/champion";
 import { DEFAULT_USD_TO_CNY, formatMoneyDisplay, toCnyRate } from "@/lib/finance";
 import { podiumScopeKey, type PodiumCommentRecord, type PodiumCommentScope, type PodiumCommentsResponse } from "@/lib/podium-comments";
 import { DEFAULT_CNY_RATE } from "@/lib/shared-quota";
@@ -86,7 +88,9 @@ function UsageRanking({
 }) {
   const ranked = users
     .map((member) => ({ member, value: member[metric] }))
-    .sort((a, b) => compare(a.value, b.value) || a.member.label.localeCompare(b.member.label));
+    .sort((a, b) => compare(a.value, b.value) || (metric === "tokens"
+      ? (b.member.requests ?? 0) - (a.member.requests ?? 0) || a.member.userId - b.member.userId
+      : a.member.label.localeCompare(b.member.label)));
 
   const podium = ranked.filter((item): item is { member: TeamMember; value: number } => item.value !== null && item.value > 0).slice(0, 3);
   const top1 = podium[0]?.member ?? null;
@@ -355,13 +359,12 @@ function CostRanking({ users, currency, periodDays }: { users: TeamMember[]; cur
   </>;
 }
 
-function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoice, setCurrencyChoice }: {
-  period: UsagePeriod; date: string; setToday: (date: string) => void;
+function TeamRankings({ report, date, metric, setMetric, currencyChoice, setCurrencyChoice }: {
+  report: ReturnType<typeof useApi<TeamReport | null>>; date: string;
   metric: Metric; setMetric: (value: Metric) => void;
   currencyChoice: string; setCurrencyChoice: (value: string) => void;
 }) {
-  const { data, error, refresh } = useApi<TeamReport | null>(`/api/team-usage?period=${period}${date ? `&date=${encodeURIComponent(date)}` : ""}`, null, 60_000);
-  const reportedToday = data?.today;
+  const { data, error, refresh } = report;
   const hasForeignCurrency = Boolean(data?.currencies.some((c) => c !== "CNY"));
   const hasAnyGemini = Boolean(data?.users.some((u) => (u.gemini?.tokens ?? 0) > 0 || (u.gemini?.requests ?? 0) > 0));
   const hasAnyDsh = Boolean(data?.users.some((u) => (u.dsh?.costCny ?? 0) > 0));
@@ -373,12 +376,10 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
       ? currencyChoice
       : defaultCurrency;
 
-  // Keep the date control available while a new period is loading.
-  useEffect(() => { if (reportedToday) setToday(reportedToday); }, [reportedToday, setToday]);
   if (error && !data) return <div className="notice page-error" role="alert">{error} <button className="button small" onClick={() => void refresh()}>重新读取</button></div>;
   if (!data) return <p className="empty" role="status">正在读取团队用量…</p>;
 
-  const label = date ? ({ day: "当日", week: "当周", month: "当月" } as const)[period] : usagePeriods[period];
+  const label = date ? ({ day: "当日", week: "当周", month: "当月" } as const)[data.period] : usagePeriods[data.period];
   const unknownCurrency = data.users.reduce((total, user) => total + user.unpricedApiRows, 0);
   const unknownPlanCurrency = data.users.reduce((total, user) => total + (user.unknownPlanCurrency ?? 0), 0);
 
@@ -386,7 +387,7 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
     {error && <div className="notice page-error" role="alert">刷新失败，正在显示上次同步的排行。<button className="button small" onClick={() => void refresh()}>重新读取</button></div>}
     
     <p className={styles.periodLabel}>
-      {data.start}{data.start !== data.end && ` 至 ${data.end}`} · 北京时间 · {data.users.length} 位成员 · 每日 23:50 按总 Tokens 评选昨日冠军
+      {data.start}{data.start !== data.end && ` 至 ${data.end}`} · 北京时间 · {data.users.length} 位成员 · 每日 23:50 按当日总 Tokens 评选 AI 之王，同分看请求数
     </p>
     <section className={styles.section} aria-labelledby="usage-ranking-heading">
       <div className={styles.sectionHeader}>
@@ -432,27 +433,43 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
   </>;
 }
 
-export default function TeamPage() {
-  const champion = useApi<{ today: string; isChampionToday: boolean; hasQuote: boolean; yesterdayChampion: { name: string; quote: string } | null } | null>("/api/me/champion-status", null);
-  const championToday = champion.data?.today ?? "";
-  const [submittedOn, setSubmittedOn] = useState("");
+function TeamContent() {
+  const editDate = useSearchParams().get("quote");
   const [period, setPeriod] = useState<UsagePeriod>("day");
   const [date, setDate] = useState("");
-  const [today, setToday] = useState("");
   const [metric, setMetric] = useState<Metric>("tokens");
   const [currencyChoice, setCurrencyChoice] = useState("");
+  const report = useApi<TeamReport | null>(`/api/team-usage?period=${period}${date ? `&date=${encodeURIComponent(date)}` : ""}`, null, 60_000);
+  const champion = useApi<ChampionStatus | null>(`/api/me/champion-status${date ? `?date=${encodeURIComponent(date)}` : ""}`, null);
+  const today = champion.data?.today ?? report.lastData?.today ?? "";
+  const myLatestDate = champion.lastData?.myLatestDate;
+
+  function editQuote(awardDate: string | null) {
+    const url = new URL(window.location.href);
+    if (awardDate) url.searchParams.set("quote", awardDate);
+    else url.searchParams.delete("quote");
+    window.history.replaceState(null, "", url);
+  }
+
   return <>
     <WorkspaceHeader area="team">
-      {champion.data?.isChampionToday && !champion.data.hasQuote && championToday !== submittedOn && (
-        <ChampionQuoteDialog key={championToday} onSaved={() => { setSubmittedOn(championToday); void champion.refresh(); }} />
-      )}
+      {myLatestDate && <button type="button" className="button small" onClick={() => editQuote(myLatestDate)}>
+        <Trophy size={15} aria-hidden="true" />我的冠军名言
+      </button>}
     </WorkspaceHeader>
     <div className={styles.controls}>
       <div className="filters" role="group" aria-label="统计周期">{([["day", "日"], ["week", "周"], ["month", "月"]] as const).map(([key, label]) => <button key={key} type="button" className={`filter${period === key ? " active" : ""}`} aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>)}</div>
       <div className={styles.dateControls}><label className={styles.currencySelect}>统计日期<input type="date" className="analytics-input" min="1000-01-01" max={today || undefined} value={date || today} disabled={!today} onChange={(event) => { if (event.target.validity.valid) setDate(event.target.value === today ? "" : event.target.value); }} /></label>
         {date && <button className="button small" type="button" onClick={() => setDate("")}>回到当前</button>}</div>
     </div>
-    {champion.data?.yesterdayChampion && <YesterdayChampion {...champion.data.yesterdayChampion} />}
-    <TeamRankings key={`${period}:${date}`} period={period} date={date} setToday={setToday} metric={metric} setMetric={setMetric} currencyChoice={currencyChoice} setCurrencyChoice={setCurrencyChoice} />
+    {champion.error && <div className="notice page-error" role="alert">每日之星读取失败。<button type="button" className="button small" onClick={() => void champion.refresh()}>重新读取</button></div>}
+    {champion.data && <DailyChampionCard status={champion.data} onEdit={editQuote} />}
+    <TeamRankings key={`${period}:${date}`} report={report} date={date} metric={metric} setMetric={setMetric} currencyChoice={currencyChoice} setCurrencyChoice={setCurrencyChoice} />
+    {editDate !== null && <ChampionQuoteDialog date={editDate} onDateChange={editQuote} onClose={() => editQuote(null)}
+      onSaved={() => { void champion.refresh(); void report.refresh(); }} />}
   </>;
+}
+
+export default function TeamPage() {
+  return <Suspense><TeamContent /></Suspense>;
 }

@@ -1,57 +1,45 @@
 import { NextResponse } from "next/server";
-import { sessionUser, getTodayChampion, updateChampionQuote, setUserQuote } from "@/db/identity";
-import { requestToken, withWorkspace } from "@/lib/auth";
+import { listChampionQuotes, updateChampionQuote } from "@/db/identity";
+import { withWorkspace } from "@/lib/auth";
 import { readAuthBody } from "@/lib/auth-body";
-import { assertSameOrigin, formatClientError, SameOriginError } from "@/lib/validation";
+import { MAX_QUOTE_LENGTH, normalizeQuote, quoteLength } from "@/lib/champion";
+import { assertSameOrigin, formatClientError, isCalendarDate, SameOriginError } from "@/lib/validation";
 import { todayInTimezone } from "@/lib/time";
+import { workspaceId } from "@/lib/workspace";
 import { z } from "zod";
 
-const quoteSchema = z.object({
-  quote: z.string().min(1).max(50),
+const quoteSchema = z.strictObject({
+  date: z.string().refine(isCalendarDate, "获奖日期无效").optional(),
+  quote: z.string().transform(normalizeQuote)
+    .refine(text => text.length > 0, "请填写冠军名言")
+    .refine(text => quoteLength(text) <= MAX_QUOTE_LENGTH, `名言不能超过 ${MAX_QUOTE_LENGTH} 字`),
 });
+
+export const GET = withWorkspace(() => NextResponse.json({
+  awards: listChampionQuotes(workspaceId(), todayInTimezone()),
+}));
 
 export const POST = withWorkspace(async (request) => {
   try {
     assertSameOrigin(request);
-    const user = sessionUser(requestToken(request));
-    if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401 });
-
-    const body = quoteSchema.parse(await readAuthBody(request, 1024));
-    const { quote } = body;
-
-    // 检查字符长度（不是字节长度）
-    if (quote.length > 50) {
-      return NextResponse.json({ error: "名言不能超过 50 字", success: false }, { status: 400 });
+    const today = todayInTimezone();
+    // Older clients only have an editor for today's award.
+    const { date = today, quote } = quoteSchema.parse(await readAuthBody(request, 1024));
+    if (date > today) {
+      return NextResponse.json({ error: "获奖日期无效", success: false }, { status: 400 });
     }
-
-    const timezone = process.env.AIW_TIMEZONE || "Asia/Shanghai";
-    const today = todayInTimezone(timezone);
-
-    // 检查是否是今日冠军
-    const todayChampion = getTodayChampion(today);
-    if (!todayChampion || todayChampion.userId !== user.id) {
-      return NextResponse.json({ error: "你不是今日冠军，无法提交名言", success: false }, { status: 403 });
+    if (!updateChampionQuote(workspaceId(), date, quote)) {
+      return NextResponse.json({ error: "只有当天的 AI 之王可以修改这条名言", success: false }, { status: 403 });
     }
-
-    // 检查是否已经提交过名言
-    if (todayChampion.quote !== null) {
-      return NextResponse.json({ error: "你已经提交过名言，不能重复提交", success: false }, { status: 400 });
-    }
-
-    // 更新冠军名言
-    const updated = updateChampionQuote(user.id, today, quote);
-    if (!updated) {
-      return NextResponse.json({ error: "更新名言失败", success: false }, { status: 500 });
-    }
-
-    // 同时更新用户的 current_quote
-    setUserQuote(user.id, quote);
-
-    return NextResponse.json({ success: true, message: "名言提交成功" });
+    return NextResponse.json({ success: true, date, quote, message: "冠军名言已保存" });
   } catch (error) {
     if (error instanceof SameOriginError) {
       return NextResponse.json({ error: "请求来源无效", success: false }, { status: 403 });
     }
-    return NextResponse.json({ error: formatClientError(error, "提交名言失败"), success: false }, { status: 400 });
+    if (error instanceof z.ZodError) {
+      const issue = error.issues[0];
+      return NextResponse.json({ error: issue?.code === "custom" ? issue.message : "请检查获奖日期和名言内容", success: false }, { status: 400 });
+    }
+    return NextResponse.json({ error: formatClientError(error, "保存名言失败"), success: false }, { status: 400 });
   }
 });

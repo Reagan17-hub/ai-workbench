@@ -23,8 +23,8 @@
   color: #182325;
   background: linear-gradient(
     155deg,
-    rgb(255 255 255 / 84%) 0%,
-    rgb(245 250 248 / 76%) 100%
+    rgb(255 255 255 / 96%) 0%,
+    rgb(245 250 248 / 92%) 100%
   );
   border: 1px solid rgb(255 255 255 / 82%);
   box-shadow:
@@ -799,8 +799,8 @@
     color: #edf4f2;
     background: linear-gradient(
       155deg,
-      rgb(22 34 38 / 84%) 0%,
-      rgb(16 25 29 / 80%) 100%
+      rgb(22 34 38 / 96%) 0%,
+      rgb(16 25 29 / 94%) 100%
     );
     border-color: rgb(183 230 204 / 20%);
     box-shadow:
@@ -1054,6 +1054,7 @@
     gap: 8px;
   }
   .targetInfo { padding-right: 36px; gap: 8px; }
+  .scopeLabel { white-space: normal; text-wrap: balance; }
   .closeButton { position: absolute; top: 14px; right: 14px; }
   .input { font-size: 16px; }
   .submitBtn { padding: 0 10px; height: 40px; }
