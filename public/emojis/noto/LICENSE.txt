@@ -1,0 +1,6 @@
+Google Noto Emoji Animation
+https://github.com/googlefonts/noto-emoji-animation
+
+The animated emoji Lottie assets in this directory are sourced from Google Noto Emoji Animation and distributed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+
+Each `.tgs` file is a gzip-compressed Lottie JSON animation.

@@ -17,9 +17,10 @@ interface PodiumMember {
 interface PodiumDisplayProps {
   members: PodiumMember[];
   metricLabel: string;
+  top1Footer?: React.ReactNode;
 }
 
-export function PodiumDisplay({ members, metricLabel }: PodiumDisplayProps) {
+export function PodiumDisplay({ members, metricLabel, top1Footer }: PodiumDisplayProps) {
   if (members.length === 0) {
     return null;
   }
@@ -55,6 +56,7 @@ export function PodiumDisplay({ members, metricLabel }: PodiumDisplayProps) {
               <span className={styles.quoteIcon}>&rdquo;</span>
             </div>
           )}
+          {top1Footer && <div className={styles.top1Footer}>{top1Footer}</div>}
         </div>
 
         {/* TOP-3 右侧 */}
