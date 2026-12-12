@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown, MessageCircle } from "lucide-react";
-import { apiRequest, useApi } from "@/components/ClientPage";
+import { useApi } from "@/components/ClientPage";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { PodiumDisplay } from "@/components/PodiumDisplay";
 import podiumStyles from "@/components/PodiumDisplay.module.css";
@@ -12,7 +12,7 @@ import { AvatarDisplay } from "@/components/AvatarDisplay";
 import { YesterdayChampion } from "@/components/YesterdayChampion";
 import { ChampionQuoteDialog } from "@/components/ChampionQuoteDialog";
 import { DEFAULT_USD_TO_CNY, formatMoneyDisplay, toCnyRate } from "@/lib/finance";
-import type { PodiumCommentRecord, PodiumCommentScope, PodiumCommentsResponse } from "@/lib/podium-comments";
+import { podiumScopeKey, type PodiumCommentRecord, type PodiumCommentScope, type PodiumCommentsResponse } from "@/lib/podium-comments";
 import { DEFAULT_CNY_RATE } from "@/lib/shared-quota";
 import type { TeamMember, TeamReport } from "@/lib/team-spend";
 import { usagePeriods, type UsagePeriod } from "@/lib/usage-analytics";
@@ -90,18 +90,24 @@ function UsageRanking({
 
   const podium = ranked.filter((item): item is { member: TeamMember; value: number } => item.value !== null && item.value > 0).slice(0, 3);
   const top1 = podium[0]?.member ?? null;
-  const top1UserId = top1?.userId ?? 0;
-
+  const metricText = metric === "requests" ? "请求数" : "Tokens";
+  const scopeLabel = `${periodLabel}用量榜（${metricText}） · ${rangeStart}${rangeStart !== rangeEnd ? ` 至 ${rangeEnd}` : ""}`;
+  const activeScope = top1 ? { period, rangeStart, rangeEnd, metric, targetUserId: top1.userId } : null;
+  const scopeKey = activeScope ? podiumScopeKey(activeScope) : "";
   const autoRainEnabled = useSyncExternalStore(subscribeAutoRainPref, getAutoRainSnapshot, () => true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [loadedScopeKey, setLoadedScopeKey] = useState("");
-  const [comments, setComments] = useState<PodiumCommentRecord[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [editor, setEditor] = useState<{
+    scope: PodiumCommentScope; label: string; name: string; avatarUrl?: string;
+  } | null>(null);
+  const stale = !!editor && podiumScopeKey(editor.scope) !== scopeKey;
+  const query = activeScope && new URLSearchParams({
+    period, start: rangeStart, end: rangeEnd, metric, targetUserId: String(activeScope.targetUserId),
+  });
+  // Changing the refresh interval also revalidates on open. useApi cancels older reads on writes and scope changes.
+  const feed = useApi<PodiumCommentsResponse | null>(query ? `/api/team-podium-comments?${query}` : null, null, editor ? 15_000 : 60_000);
+  const visibleCount = feed.data?.totalCount ?? 0;
   const [drops, setDrops] = useState<PodiumRainDrop[]>([]);
   const playedKeysRef = useRef<Set<string>>(new Set());
   const localDropSeqRef = useRef(0);
-
-  const scopeKey = top1UserId > 0 ? `${period}:${rangeStart}:${rangeEnd}:${metric}:${top1UserId}` : "";
 
   const enqueueRain = useCallback((items: readonly PodiumCommentRecord[], key: string) => {
     if (items.length === 0) return;
@@ -154,72 +160,31 @@ function UsageRanking({
   }, [metric, period, rangeEnd, rangeStart]);
 
   useEffect(() => {
-    if (!scopeKey || !top1UserId) return;
-
-    let cancelled = false;
-    const query = new URLSearchParams({
-      period,
-      start: rangeStart,
-      end: rangeEnd,
-      metric,
-      targetUserId: String(top1UserId),
+    if (!scopeKey || !feed.data || playedKeysRef.current.has(scopeKey)) return;
+    const { items } = feed.data;
+    const frame = window.requestAnimationFrame(() => {
+      playedKeysRef.current.add(scopeKey);
+      if (autoRainEnabled) enqueueRain(items, scopeKey);
     });
+    return () => window.cancelAnimationFrame(frame);
+  }, [autoRainEnabled, enqueueRain, feed.data, scopeKey]);
 
-    apiRequest<PodiumCommentsResponse>(`/api/team-podium-comments?${query.toString()}`)
-      .then((res) => {
-        if (cancelled) return;
-        setComments(res.items);
-        setTotalCount(res.totalCount);
-        setLoadedScopeKey(scopeKey);
-        if (autoRainEnabled && res.items.length > 0 && !playedKeysRef.current.has(scopeKey)) {
-          playedKeysRef.current.add(scopeKey);
-          enqueueRain(res.items, scopeKey);
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setComments([]);
-        setTotalCount(0);
-        setLoadedScopeKey(scopeKey);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [autoRainEnabled, enqueueRain, metric, period, rangeEnd, rangeStart, scopeKey, top1UserId]);
-
-  if (!ranked.some((item) => item.value !== null)) {
+  if (!editor && !ranked.some((item) => item.value !== null)) {
     return <p className="empty">本周期暂无已报告用量</p>;
   }
 
   const remaining = ranked.slice(podium.length);
-  const metricText = metric === "requests" ? "请求数" : "Tokens";
-  const isCurrentScopeLoaded = Boolean(scopeKey) && loadedScopeKey === scopeKey;
-  const visibleComments = isCurrentScopeLoaded ? comments : [];
-  const visibleCount = isCurrentScopeLoaded ? totalCount : 0;
-
-  const activeScope: PodiumCommentScope | null = top1
-    ? {
-        period,
-        rangeStart,
-        rangeEnd,
-        metric,
-        targetUserId: top1.userId,
-      }
-    : null;
-
-  const scopeLabel = `${periodLabel}用量榜（${metricText}） · ${rangeStart}${rangeStart !== rangeEnd ? ` 至 ${rangeEnd}` : ""}`;
 
   return <>
-    <PodiumCommentRain drops={drops} onDropFinished={handleDropFinished} />
+    <PodiumCommentRain drops={drops.filter(drop => podiumScopeKey(drop.comment) === scopeKey)} onDropFinished={handleDropFinished} />
     <PodiumDisplay
       members={podium}
       metricLabel={metricText}
-      top1Footer={top1 ? (
+      top1Footer={top1 && activeScope ? (
         <button
           type="button"
           className={podiumStyles.commentTrigger}
-          onClick={() => setModalOpen(true)}
+          onClick={() => setEditor({ scope: activeScope, label: scopeLabel, name: top1.label, avatarUrl: top1.avatarUrl })}
           aria-label={visibleCount > 0 ? `查看并给 ${top1.label} 留言（已有 ${visibleCount} 条）` : `给榜首 ${top1.label} 留言`}
         >
           <MessageCircle size={13} aria-hidden="true" />
@@ -227,31 +192,27 @@ function UsageRanking({
         </button>
       ) : undefined}
     />
-    {modalOpen && top1 && activeScope && (
+    {editor && (
       <PodiumCommentModal
-        scope={activeScope}
-        scopeLabel={scopeLabel}
-        targetName={top1.label}
-        targetAvatarUrl={top1.avatarUrl}
-        comments={visibleComments}
-        loading={!isCurrentScopeLoaded}
+        scope={stale || !activeScope ? editor.scope : activeScope}
+        scopeLabel={stale ? editor.label : scopeLabel}
+        targetName={editor.name}
+        targetAvatarUrl={editor.avatarUrl}
+        stale={stale}
+        comments={stale ? [] : feed.data?.items ?? []}
+        loading={feed.loading}
+        loadError={feed.error}
+        onRetry={() => void feed.refresh()}
         autoRainEnabled={autoRainEnabled}
         onToggleAutoRain={() => setAutoRainSnapshot(!autoRainEnabled)}
-        onReplayRain={() => {
-          enqueueRain(visibleComments, `${scopeKey}-replay`);
-        }}
-        onPreviewLocalDrop={(localEmoji) => handlePreviewLocalDrop(localEmoji, top1.userId)}
-        onCommentCreated={(comment, nextTotal) => {
-          setComments((prev) => [comment, ...prev]);
-          setTotalCount(nextTotal);
-          setLoadedScopeKey(scopeKey);
+        onReplayRain={() => enqueueRain(feed.data?.items ?? [], `${scopeKey}-replay`)}
+        onPreviewLocalDrop={(localEmoji) => handlePreviewLocalDrop(localEmoji, editor.scope.targetUserId)}
+        onCommentCreated={(comment) => {
+          void feed.refresh();
           enqueueRain([comment], `${scopeKey}-new-${comment.id}`);
         }}
-        onCommentDeleted={(commentId) => {
-          setComments((prev) => prev.filter((item) => item.id !== commentId));
-          setTotalCount((prev) => Math.max(0, prev - 1));
-        }}
-        onClose={() => setModalOpen(false)}
+        onCommentDeleted={() => void feed.refresh()}
+        onClose={() => setEditor(null)}
       />
     )}
     {remaining.length > 0 && <ol className={styles.ranking} role="list" start={podium.length + 1}>{remaining.map(({ member, value }, index) => {

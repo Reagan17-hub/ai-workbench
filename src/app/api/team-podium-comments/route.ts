@@ -10,16 +10,18 @@ import {
 import { isSiteAdmin } from "@/db/site-ai";
 import { requestToken, withWorkspace } from "@/lib/auth";
 import { readAuthBody } from "@/lib/auth-body";
-import { MAX_COMMENT_EMOJIS, PODIUM_METRICS, type PodiumMetric } from "@/lib/podium-comments";
-import { usagePeriods, type UsagePeriod } from "@/lib/usage-analytics";
+import { MAX_COMMENT_EMOJIS, PODIUM_METRICS } from "@/lib/podium-comments";
 import { assertSameOrigin, formatClientError, isCalendarDate, SameOriginError } from "@/lib/validation";
 
-const createCommentSchema = z.strictObject({
+const scopeSchema = z.strictObject({
   period: z.enum(["day", "week", "month"]),
   rangeStart: z.string().trim().refine(isCalendarDate, "开始日期无效"),
   rangeEnd: z.string().trim().refine(isCalendarDate, "结束日期无效"),
   metric: z.enum(PODIUM_METRICS),
   targetUserId: z.coerce.number().int().positive("榜首成员标识无效"),
+});
+
+const createCommentSchema = scopeSchema.extend({
   text: z.string().max(400).optional().default(""),
   emojis: z.array(z.string().trim().max(32)).max(MAX_COMMENT_EMOJIS, `最多附带 ${MAX_COMMENT_EMOJIS} 个动态表情`).optional().default([]),
 });
@@ -31,40 +33,19 @@ export const GET = withWorkspace((request) => {
   }
 
   const params = new URL(request.url).searchParams;
-  const period = params.get("period") ?? "";
-  const rangeStart = params.get("start") ?? "";
-  const rangeEnd = params.get("end") ?? "";
-  const metric = params.get("metric") ?? "";
-  const rawTargetId = params.get("targetUserId") ?? "";
-  const targetUserId = Number(rawTargetId);
-
-  if (!Object.hasOwn(usagePeriods, period)) {
-    return NextResponse.json({ error: "统计周期无效" }, { status: 400 });
+  const scope = scopeSchema.safeParse({
+    period: params.get("period"), rangeStart: params.get("start"), rangeEnd: params.get("end"),
+    metric: params.get("metric"), targetUserId: params.get("targetUserId"),
+  });
+  if (!scope.success) return NextResponse.json({ error: "留言的排行条件无效" }, { status: 400 });
+  try {
+    return NextResponse.json(listPodiumComments(scope.data, { userId: user.id, isAdmin: isSiteAdmin(user.id) }));
+  } catch (error) {
+    if (error instanceof PodiumCommentValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    throw error;
   }
-  if (!PODIUM_METRICS.includes(metric as PodiumMetric)) {
-    return NextResponse.json({ error: "排行指标无效" }, { status: 400 });
-  }
-  if (!isCalendarDate(rangeStart) || !isCalendarDate(rangeEnd) || rangeStart > rangeEnd) {
-    return NextResponse.json({ error: "统计日期范围无效" }, { status: 400 });
-  }
-  if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
-    return NextResponse.json({ error: "榜首成员标识无效" }, { status: 400 });
-  }
-
-  const data = listPodiumComments(
-    {
-      period: period as UsagePeriod,
-      rangeStart,
-      rangeEnd,
-      metric: metric as PodiumMetric,
-      targetUserId,
-    },
-    {
-      userId: user.id,
-      isAdmin: isSiteAdmin(user.id),
-    },
-  );
-  return NextResponse.json(data);
 });
 
 export const POST = withWorkspace(async (request) => {

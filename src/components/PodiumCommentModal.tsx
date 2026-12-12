@@ -50,14 +50,17 @@ interface PodiumCommentModalProps {
   scopeLabel: string;
   targetName: string;
   targetAvatarUrl?: string;
+  stale: boolean;
   comments: PodiumCommentRecord[];
   loading: boolean;
+  loadError: string;
+  onRetry: () => void;
   autoRainEnabled: boolean;
   onToggleAutoRain: () => void;
   onReplayRain: () => void;
   onPreviewLocalDrop: (emoji: LocalCustomEmojiRecord) => void;
-  onCommentCreated: (comment: PodiumCommentRecord, totalCount: number) => void;
-  onCommentDeleted: (commentId: number) => void;
+  onCommentCreated: (comment: PodiumCommentRecord) => void;
+  onCommentDeleted: () => void;
   onClose: () => void;
 }
 
@@ -76,8 +79,11 @@ export function PodiumCommentModal({
   scopeLabel,
   targetName,
   targetAvatarUrl,
+  stale,
   comments,
   loading,
+  loadError,
+  onRetry,
   autoRainEnabled,
   onToggleAutoRain,
   onReplayRain,
@@ -163,7 +169,7 @@ export function PodiumCommentModal({
   const isOverLimit = visualUnits > MAX_COMMENT_VISUAL_UNITS;
   const isWarnLimit = !isOverLimit && visualUnits >= Math.floor(MAX_COMMENT_VISUAL_UNITS * 0.85);
   const progressPercent = Math.min(100, Math.round((visualUnits / MAX_COMMENT_VISUAL_UNITS) * 100));
-  const canSubmit = !pending && !isOverLimit && (cleanedText.length > 0 || selectedEmojis.length > 0);
+  const canSubmit = !stale && !pending && !customBusy && !isOverLimit && (cleanedText.length > 0 || selectedEmojis.length > 0);
   const quotaReached = myServerCount >= MAX_CUSTOM_EMOJIS_PER_USER;
 
   function addEmojiToken(token: string) {
@@ -363,7 +369,7 @@ export function PodiumCommentModal({
       );
       setText("");
       setSelectedEmojis([]);
-      onCommentCreated(result.item, result.totalCount);
+      onCommentCreated(result.item);
       toast.success("已为榜首送出祝福弹幕");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "发送失败，请稍后重试");
@@ -377,7 +383,7 @@ export function PodiumCommentModal({
     setDeletingId(commentId);
     try {
       await apiRequest(`/api/team-podium-comments/${commentId}`, { method: "DELETE" });
-      onCommentDeleted(commentId);
+      onCommentDeleted();
       toast.success("已撤回该条评论");
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "删除失败");
@@ -409,8 +415,8 @@ export function PodiumCommentModal({
             <AvatarDisplay userId={scope.targetUserId} avatarUrl={targetAvatarUrl} size="medium" />
             <div className={styles.targetMeta}>
               <div className={styles.targetTitleRow}>
-                <h2 className={styles.targetName}>{targetName}</h2>
-                <span className={styles.crownChip}>👑 TOP 1</span>
+                <h2 className={styles.targetName} title={targetName}>{targetName}</h2>
+                {!stale && <span className={styles.crownChip}>👑 TOP 1</span>}
               </div>
               <span className={styles.scopeLabel}>{scopeLabel}</span>
             </div>
@@ -449,7 +455,11 @@ export function PodiumCommentModal({
         </header>
 
         <div className={styles.commentList} aria-live="polite">
-          {loading ? (
+          {stale ? (
+            <p className={styles.errorBanner} role="alert">榜首或统计周期已变更，给 {targetName} 的草稿已暂停发送。可复制原文，关闭后重新打开留言。</p>
+          ) : loadError ? (
+            <p className={styles.emptyList} role="alert">留言加载失败 <button type="button" className="button small" onClick={onRetry}>重试</button></p>
+          ) : loading ? (
             <p className={styles.emptyList}>正在加载榜首弹幕…</p>
           ) : comments.length === 0 ? (
             <p className={styles.emptyList}>还没有人给这位榜首留言，发第一条动态弹幕吧 ✨</p>
@@ -524,7 +534,7 @@ export function PodiumCommentModal({
           <div className={styles.selectedTray}>
             <div className={styles.selectedChips}>
               {selectedEmojis.length === 0 ? (
-                <span className={styles.selectedHint}>点选下方默认或团队共享表情，最多 {MAX_COMMENT_EMOJIS} 个</span>
+                <span className={styles.selectedHint}>可选默认或团队共享表情</span>
               ) : (
                 selectedEmojis.map((token, idx) => {
                   const def = getPodiumEmoji(token);
@@ -550,24 +560,32 @@ export function PodiumCommentModal({
           </div>
 
           <div className={styles.inputWrap}>
-            <input
-              ref={inputRef}
-              type="text"
-              className={`${styles.input}${isOverLimit ? ` ${styles.inputOver}` : ""}`}
-              value={text}
-              onChange={(event) => {
-                setText(event.target.value);
-                if (error) setError("");
-              }}
-              placeholder="夸夸第一名，例如：大佬带飞 / Tokens burning!"
-              disabled={pending}
-              aria-describedby="podium-comment-meter"
-            />
+            <div className={styles.sendRow}>
+              <input
+                ref={inputRef}
+                type="text"
+                className={`${styles.input}${isOverLimit ? ` ${styles.inputOver}` : ""}`}
+                value={text}
+                onChange={(event) => {
+                  setText(event.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="给榜首留句话…"
+                aria-label={`给 ${targetName} 留言`}
+                readOnly={stale}
+                disabled={pending}
+                aria-describedby="podium-comment-meter"
+              />
+              <button type="submit" className={styles.submitBtn} disabled={!canSubmit}>
+                <Send size={14} aria-hidden="true" />
+                {pending ? "发送中…" : stale ? "已暂停" : "发送弹幕"}
+              </button>
+            </div>
             <div className={styles.meterRow} id="podium-comment-meter">
               <span className={isOverLimit ? styles.meterTextOver : isWarnLimit ? styles.meterTextWarn : undefined}>
                 {isOverLimit
-                  ? `已超出 ${Math.abs(remainingUnits)} 视觉单位（中文占 2，英文/数字占 1）`
-                  : `${visualUnits}/${MAX_COMMENT_VISUAL_UNITS} 视觉单位 · 约剩 ${Math.floor(remainingUnits / 2)} 汉字 / ${remainingUnits} 英文字符`}
+                  ? `已超出 ${Math.abs(remainingUnits)} 单位，中文占 2，英文占 1`
+                  : `${visualUnits}/${MAX_COMMENT_VISUAL_UNITS} · 还可写 ${Math.floor(remainingUnits / 2)} 汉字或 ${remainingUnits} 英文字符`}
               </span>
               <div className={styles.meterBarTrack} aria-hidden="true">
                 <div
@@ -843,14 +861,6 @@ export function PodiumCommentModal({
               {error}
             </p>
           )}
-
-          <div className={styles.footerRow}>
-            <span className={styles.footerTip}>支持默认表情或团队共享表情，发送后立即天降显示</span>
-            <button type="submit" className={styles.submitBtn} disabled={!canSubmit}>
-              <Send size={14} aria-hidden="true" />
-              {pending ? "发送中…" : "发送弹幕"}
-            </button>
-          </div>
         </form>
       </div>
     </dialog>

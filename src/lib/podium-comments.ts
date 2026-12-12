@@ -22,6 +22,11 @@ export interface PodiumCommentScope {
   targetUserId: number;
 }
 
+// The end of the current week/month grows each day. Only the start identifies the period.
+export function podiumScopeKey(scope: PodiumCommentScope) {
+  return `${scope.period}:${scope.rangeStart}:${scope.metric}:${scope.targetUserId}`;
+}
+
 export interface PodiumCommentRecord {
   id: number;
   period: UsagePeriod;

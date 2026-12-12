@@ -17,7 +17,7 @@ import {
   PODIUM_EMOJI_MAP,
   type ResolvedCommentEmoji,
 } from "@/lib/podium-emojis";
-import { usagePeriods, type UsagePeriod } from "@/lib/usage-analytics";
+import { usagePeriods, usageRange, type UsagePeriod } from "@/lib/usage-analytics";
 import { isCalendarDate } from "@/lib/validation";
 
 export class PodiumCommentRateLimitError extends Error {
@@ -41,7 +41,8 @@ export function assertValidPodiumScope(scope: PodiumCommentScope): void {
   if (!PODIUM_METRICS.includes(scope.metric)) {
     throw new PodiumCommentValidationError("排行指标无效");
   }
-  if (!isCalendarDate(scope.rangeStart) || !isCalendarDate(scope.rangeEnd) || scope.rangeStart > scope.rangeEnd) {
+  if (!isCalendarDate(scope.rangeStart) || !isCalendarDate(scope.rangeEnd) ||
+      usageRange(scope.period, scope.rangeEnd, scope.rangeEnd).start !== scope.rangeStart) {
     throw new PodiumCommentValidationError("统计日期范围无效");
   }
   if (!Number.isInteger(scope.targetUserId) || scope.targetUserId <= 0) {
@@ -135,6 +136,17 @@ function mapCommentRow(
   };
 }
 
+// Keep range_end as the snapshot when the comment was written, including for existing rows.
+function countComments(scope: PodiumCommentScope, authorUserId?: number) {
+  const row = getIdentityDb().prepare(`
+    SELECT COUNT(*) AS count FROM podium_comments
+    WHERE period = ? AND range_start = ? AND metric = ? AND target_user_id = ?
+      ${authorUserId === undefined ? "" : "AND author_user_id = ?"}
+  `).get(scope.period, scope.rangeStart, scope.metric, scope.targetUserId,
+    ...(authorUserId === undefined ? [] : [authorUserId]));
+  return Number(row?.count ?? 0);
+}
+
 export function listPodiumComments(
   scope: PodiumCommentScope,
   viewer: { userId: number; isAdmin: boolean },
@@ -150,29 +162,16 @@ export function listPodiumComments(
            u.id AS live_user_id, u.team_alias AS live_team_alias, u.avatar_data AS live_avatar_data
     FROM podium_comments c
     LEFT JOIN users u ON u.id = c.author_user_id AND u.disabled_at IS NULL
-    WHERE c.period = ? AND c.range_start = ? AND c.range_end = ? AND c.metric = ? AND c.target_user_id = ?
+    WHERE c.period = ? AND c.range_start = ? AND c.metric = ? AND c.target_user_id = ?
     ORDER BY c.created_at DESC, c.id DESC
     LIMIT ?
   `).all(
     scope.period,
     scope.rangeStart,
-    scope.rangeEnd,
     scope.metric,
     scope.targetUserId,
     safeLimit,
   ) as Array<Record<string, unknown>>;
-
-  const countRow = db.prepare(`
-    SELECT COUNT(*) AS count
-    FROM podium_comments
-    WHERE period = ? AND range_start = ? AND range_end = ? AND metric = ? AND target_user_id = ?
-  `).get(
-    scope.period,
-    scope.rangeStart,
-    scope.rangeEnd,
-    scope.metric,
-    scope.targetUserId,
-  ) as { count?: number } | undefined;
 
   const customIds: number[] = [];
   for (const row of rows) {
@@ -185,7 +184,7 @@ export function listPodiumComments(
 
   return {
     items: rows.map((row) => mapCommentRow(row, viewer, customMap)),
-    totalCount: Number(countRow?.count ?? 0),
+    totalCount: countComments(scope),
   };
 }
 
@@ -235,20 +234,7 @@ export function createPodiumComment(
       throw new PodiumCommentRateLimitError("发弹幕太快啦，每分钟最多 3 条，请稍后再试");
     }
 
-    const bucketRow = db.prepare(`
-      SELECT COUNT(*) AS count
-      FROM podium_comments
-      WHERE author_user_id = ? AND period = ? AND range_start = ? AND range_end = ? AND metric = ? AND target_user_id = ?
-    `).get(
-      input.authorUserId,
-      input.period,
-      input.rangeStart,
-      input.rangeEnd,
-      input.metric,
-      input.targetUserId,
-    ) as { count?: number } | undefined;
-
-    if (Number(bucketRow?.count ?? 0) >= MAX_COMMENTS_PER_BUCKET_PER_USER) {
+    if (countComments(input, input.authorUserId) >= MAX_COMMENTS_PER_BUCKET_PER_USER) {
       throw new PodiumCommentRateLimitError(`本期对该榜首的留言已达上限（${MAX_COMMENTS_PER_BUCKET_PER_USER} 条）`);
     }
 
@@ -280,27 +266,13 @@ export function createPodiumComment(
       WHERE c.id = ?
     `).get(insertedId) as Record<string, unknown> | undefined;
 
-    const countRow = db.prepare(`
-      SELECT COUNT(*) AS count
-      FROM podium_comments
-      WHERE period = ? AND range_start = ? AND range_end = ? AND metric = ? AND target_user_id = ?
-    `).get(
-      input.period,
-      input.rangeStart,
-      input.rangeEnd,
-      input.metric,
-      input.targetUserId,
-    ) as { count?: number } | undefined;
-
-    db.exec("COMMIT");
     if (!row) {
       throw new Error("评论写入后读取失败");
     }
-
-    return {
-      item: mapCommentRow(row, { userId: input.authorUserId, isAdmin: Boolean(input.authorIsAdmin) }, customMap),
-      totalCount: Number(countRow?.count ?? 1),
-    };
+    const item = mapCommentRow(row, { userId: input.authorUserId, isAdmin: Boolean(input.authorIsAdmin) }, customMap);
+    const totalCount = countComments(input);
+    db.exec("COMMIT");
+    return { item, totalCount };
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
