@@ -1,0 +1,32 @@
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+  padding: 18px 22px;
+  border: 1px solid var(--amber-line);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(110deg, var(--amber-soft), var(--panel) 80%);
+  box-shadow: var(--card-shadow);
+}
+
+.header, .header h2, .winner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+}
+
+.header { grid-column: 1 / -1; justify-content: space-between; }
+.header h2 { color: var(--amber); font-size: 16px; }
+.header time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.content { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.content:last-child { grid-column: 1 / -1; }
+.winner strong { font-size: 18px; }
+.content blockquote { margin: 0; line-height: 1.65; }
+
+@media (max-width: 520px) {
+  .card { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; gap: 10px; }
+  .card button { min-height: 40px; }
+}

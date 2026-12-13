@@ -11,8 +11,9 @@ vi.mock("resend", () => ({ Resend: class { emails = { send: sendViaResend }; } }
 
 const recipient = "winner@example.test";
 const sender = "123456@qq.com";
-const quoteUrl = "https://example.test/team";
-const send = () => sendChampionNotification(recipient, "小于 < 大于", quoteUrl);
+const awardDate = "2026-12-12";
+const quoteUrl = `https://example.test/login?quote=${awardDate}`;
+const send = () => sendChampionNotification(recipient, "小于 < 大于", quoteUrl, { awardDate });
 
 beforeEach(() => {
   vi.stubEnv("AIW_CHAMPION_QQ_EMAIL", "");
@@ -44,6 +45,13 @@ it("uses QQ SMTP with TLS and the authenticated address as the sender", async ()
     text: expect.stringContaining(quoteUrl),
   }));
   expect(sendViaResend).not.toHaveBeenCalled();
+  const message = sendMail.mock.calls[0][0];
+  expect(message.subject).toContain(awardDate);
+  for (const body of [message.text, message.html]) {
+    expect(body).toContain(quoteUrl);
+    expect(body).toContain("按获奖日期补写或修改");
+    expect(body).not.toContain("只能提交一次");
+  }
 });
 
 it("rejects incomplete QQ credentials without sending via a different provider", async () => {

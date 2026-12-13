@@ -1,41 +1,39 @@
 import { NextResponse } from "next/server";
-import { sessionUser, getTodayChampion, getYesterdayChampion, getPreviousChampionQuote } from "@/db/identity";
-import { requestToken, withWorkspace } from "@/lib/auth";
+import { getTodayChampion, getPreviousChampionQuote, latestChampionDate, type DailyChampion } from "@/db/identity";
+import { withWorkspace } from "@/lib/auth";
+import type { ChampionStatus } from "@/lib/champion";
 import { todayInTimezone } from "@/lib/time";
+import { shiftUsageDate } from "@/lib/usage-analytics";
+import { isCalendarDate } from "@/lib/validation";
+import { workspaceId } from "@/lib/workspace";
 
-export const GET = withWorkspace(async (request) => {
-  const user = sessionUser(requestToken(request));
-  if (!user) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+function describeChampion(winner: DailyChampion | null, userId: number): ChampionStatus["featured"] {
+  if (!winner) return null;
+  const original = winner.quote?.trim();
+  const quote = original || getPreviousChampionQuote(winner.userId, winner.date);
+  return { date: winner.date, name: winner.userName, isMine: winner.userId === userId, quote, inherited: !original && !!quote };
+}
 
-  const timezone = process.env.AIW_TIMEZONE || "Asia/Shanghai";
-  const today = todayInTimezone(timezone);
-  
-  // 计算昨天的日期
-  const yesterdayDate = new Date(`${today}T12:00:00Z`);
-  yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
-  const yesterday = yesterdayDate.toISOString().slice(0, 10);
+export const GET = withWorkspace((request) => {
+  const userId = workspaceId();
+  const today = todayInTimezone();
+  const yesterday = shiftUsageDate(today, -1);
+  const date = new URL(request.url).searchParams.get("date");
+  if (date !== null && (!isCalendarDate(date) || date > today)) {
+    return NextResponse.json({ error: "获奖日期无效" }, { status: 400 });
+  }
 
-  // 检查今日冠军
-  const todayChampion = getTodayChampion(today);
-  const isChampionToday = todayChampion?.userId === user.id;
-  const hasQuote = isChampionToday && todayChampion?.quote !== null;
+  const current = describeChampion(getTodayChampion(today), userId);
+  const previous = describeChampion(getTodayChampion(yesterday), userId);
+  const featured = !date ? current ?? previous : date === today ? current : date === yesterday ? previous
+    : describeChampion(getTodayChampion(date), userId);
+  const status: ChampionStatus = { today, yesterday, featured, myLatestDate: latestChampionDate(userId, today) };
 
-  // 获取昨日冠军（连冠当天若未重填名言，沿用该成员上一句冠军名言）
-  const yesterdayChampion = getYesterdayChampion(yesterday);
-  const yesterdayChampionData = yesterdayChampion
-    ? {
-        name: yesterdayChampion.userName,
-        quote:
-          yesterdayChampion.quote?.trim() ||
-          getPreviousChampionQuote(yesterdayChampion.userId, yesterday) ||
-          "这位冠军还未留下名言",
-      }
-    : null;
-
+  // Keep the previous response fields for tabs opened before the update.
   return NextResponse.json({
-    today,
-    isChampionToday,
-    hasQuote,
-    yesterdayChampion: yesterdayChampionData,
+    ...status,
+    isChampionToday: current?.isMine ?? false,
+    hasQuote: !!(current?.isMine && current.quote && !current.inherited),
+    yesterdayChampion: previous ? { name: previous.name, quote: previous.quote || "这位冠军还未留下名言" } : null,
   });
 });

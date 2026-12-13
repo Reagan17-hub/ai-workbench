@@ -148,9 +148,11 @@ export async function checkAndNotifyDailyChampion(
   }
   try {
     if (!baseUrl) throw new Error("AIW_BASE_URL 环境变量未设置");
-    const quoteLink = new URL("/team", baseUrl);
+    const quoteLink = new URL("/login", baseUrl);
+    quoteLink.searchParams.set("quote", today);
     if (quoteLink.protocol !== "https:") throw new Error("AIW_BASE_URL 必须是正式站 HTTPS 地址");
     await sendChampionNotification(userEmail, championName, quoteLink.href, {
+      awardDate: today,
       idempotencyKey: `daily-champion/${today}/${claim.userId}`,
     });
   } catch (error) {

@@ -208,6 +208,8 @@
     min-width: 0;
   }
 
+  .first { order: -1; }
+
   .quote {
     max-width: 100%;
   }

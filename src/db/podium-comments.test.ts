@@ -12,6 +12,7 @@ import {
   PodiumCommentValidationError,
 } from "@/db/podium-comments";
 import { MAX_COMMENTS_PER_BUCKET_PER_USER, MAX_COMMENTS_PER_MINUTE } from "@/lib/podium-comments";
+import { usageRange } from "@/lib/usage-analytics";
 
 let tempDir = "";
 const prevEnv: Record<string, string | undefined> = {};
@@ -85,6 +86,24 @@ describe("podium comments repository", () => {
     expect(afterDeleteUser.items[0].authorLabel).toBe("卡罗尔");
   });
 
+  it.each(["week", "month"] as const)("keeps comments when the %s cutoff advances, including after the period closes", period => {
+    const viewer = { userId: 1, isAdmin: false };
+    const scope = (date: string, today: string) => {
+      const { start, end } = usageRange(period, date, today);
+      return { period, rangeStart: start, rangeEnd: end, metric: "tokens" as const, targetUserId: 1 };
+    };
+    const first = scope("2026-12-12", "2026-12-12");
+    const second = scope("2026-12-13", "2026-12-13");
+    const author = { authorUserId: 1, authorLabel: "成员 01" };
+    const sent = createPodiumComment({ ...first, ...author, text: "第一天" });
+    expect(listPodiumComments(second, viewer).items[0]).toMatchObject({ id: sent.item.id, rangeEnd: "2026-12-12" });
+    expect(createPodiumComment({ ...second, ...author, text: "第二天" }).totalCount).toBe(2);
+    expect(listPodiumComments(scope("2026-12-12", "2027-01-01"), viewer).totalCount).toBe(2);
+    expect(listPodiumComments(scope("2027-01-01", "2027-01-01"), viewer).totalCount).toBe(0);
+    expect(listPodiumComments({ ...second, metric: "requests" }, viewer).totalCount).toBe(0);
+    expect(() => listPodiumComments({ ...first, rangeEnd: "2027-01-02" }, viewer)).toThrow(PodiumCommentValidationError);
+  });
+
   it("enforces per-minute and per-bucket rate limits and rejects invalid targets", async () => {
     const alice = await createUserByAdmin({ username: "alice", password: "alice-password-123", teamAlias: "小爱" });
     const bob = await createUserByAdmin({ username: "bob", password: "bob-password-123", teamAlias: "大博" });
@@ -134,8 +153,8 @@ describe("podium comments repository", () => {
     // 11th comment on same bucket fails bucket cap even in a fresh minute
     expect(() =>
       createPodiumComment(
-        { ...scope, authorUserId: bob.id, authorLabel: "大博", text: "第 11 条" },
-        baseMs + 3_600_000,
+        { ...scope, rangeEnd: "2026-12-13", authorUserId: bob.id, authorLabel: "大博", text: "第 11 条" },
+        baseMs + 86_400_000,
       ),
     ).toThrow(PodiumCommentRateLimitError);
   });

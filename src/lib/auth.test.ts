@@ -17,13 +17,15 @@ import { GET as finance, POST as editFinance } from "@/app/api/finance/route";
 import { GET as library, POST as editLibrary } from "@/app/api/library/route";
 import { GET as usage } from "@/app/api/usage-analytics/route";
 import { GET as teamUsage } from "@/app/api/team-usage/route";
+import { GET as championStatus } from "@/app/api/me/champion-status/route";
+import { GET as championQuotes, POST as saveQuote } from "@/app/api/me/quote/route";
 import { GET as syncRequest } from "@/app/api/sync-requests/[id]/route";
 import { GET as connectorState, POST as manageConnector } from "@/app/api/codex-connector/route";
 import { POST as postQuota } from "@/app/api/codex-connector/snapshots/route";
 import { GET as downloadConnector } from "@/app/api/codex-connector/download/route";
 import { closeDb, getDb } from "@/db/client";
 import { readSharedEntry } from "@/db/library";
-import { closeIdentity, getNotificationEmail, sessionUser, setLogin, updateTeamAlias } from "@/db/identity";
+import { closeIdentity, getNotificationEmail, getTodayChampion, getUserProfile, sessionUser, setLogin, setTodayChampion, updateTeamAlias } from "@/db/identity";
 import { createAccount, createSubscription, listSubscriptions, queueSyncRequest, updateSettings, updateSubscription } from "@/db/repositories";
 import { saveUsageScan } from "@/db/usage-analytics";
 import { todayInTimezone } from "@/lib/time";
@@ -210,6 +212,99 @@ it("keeps existing data for the first login and isolates same-numbered records i
   expect(privateUsage.status).toBe(200);
   expect((await privateUsage.json()).days).toMatchObject([{ requests: 4, tokens: 16, actualCost: 250, currency: "CNY" }]);
   expect((await syncRequest(request(`/api/sync-requests/${job}`, { cookie: guestCookie }), { params: Promise.resolve({ id: String(job) }) })).status).toBe(404);
+});
+
+it("lets a champion finish after midnight and edit the same award after another member wins", async () => {
+  vi.stubEnv("AIW_TIMEZONE", "Asia/Shanghai");
+  vi.setSystemTime(new Date("2026-12-12T15:55:00Z"));
+  const winner = await setLogin("star", password);
+  const next = await setLogin("next", password);
+  const cookie = await cookieFor("star");
+  const date = "2026-12-12";
+  const status = async () => (await championStatus(request("/api/me/champion-status", { cookie }))).json();
+  const save = (quote: string) => saveQuote(request("/api/me/quote", { cookie, method: "POST", body: { date, quote } }));
+  setTodayChampion(date, winner);
+  expect(await status()).toMatchObject({ isChampionToday: true, hasQuote: false, featured: { date, isMine: true, quote: null } });
+  vi.setSystemTime(new Date("2026-12-12T16:05:00Z"));
+  expect(await (await save("  来日\n   方长 \t ")).json()).toMatchObject({ success: true, date, quote: "来日 方长" });
+  expect(await status()).toMatchObject({ isChampionToday: false, featured: { date, isMine: true, quote: "来日 方长" } });
+  vi.setSystemTime(new Date("2026-12-13T15:52:00Z"));
+  setTodayChampion("2026-12-13", next);
+  expect(await status()).toMatchObject({ myLatestDate: date, featured: { date: "2026-12-13", isMine: false } });
+  expect((await save("改写昨日名言")).status).toBe(200);
+  expect(getTodayChampion(date)?.quote).toBe("改写昨日名言");
+  expect(getTodayChampion("2026-12-13")?.quote).toBeNull();
+  expect(getUserProfile(winner).currentQuote).toBe("改写昨日名言");
+});
+
+it("keeps inherited quotes in award order when editing older wins and reading historical rankings", async () => {
+  vi.stubEnv("AIW_TIMEZONE", "Asia/Shanghai");
+  vi.setSystemTime(new Date("2026-12-13T15:55:00Z"));
+  const winner = await setLogin("star", password);
+  const other = await setLogin("other", password);
+  const cookie = await cookieFor("star");
+  const [blank, first, second, third, latest] = ["2026-11-20", "2026-11-28", "2026-11-29", "2026-12-01", "2026-12-13"];
+  for (const date of [blank, first, second, third, latest]) setTodayChampion(date, winner);
+  setTodayChampion("2026-12-12", other, "其他人的名言");
+  const save = async (date: string, quote: string) => {
+    expect((await saveQuote(request("/api/me/quote", { method: "POST", cookie, body: { date, quote } }))).status).toBe(200);
+  };
+  await save(first, "第一句");
+  await save(third, "最近的一句");
+  await save(first, "改写第一句");
+  const awards = await championQuotes(request("/api/me/quote", { cookie }));
+  expect(awards.headers.get("cache-control")).toBe("private, no-store");
+  expect(await awards.json()).toEqual({ awards: [
+    { date: latest, quote: null, inheritedQuote: "最近的一句" },
+    { date: third, quote: "最近的一句", inheritedQuote: null },
+    { date: second, quote: null, inheritedQuote: "改写第一句" },
+    { date: first, quote: "改写第一句", inheritedQuote: null },
+    { date: blank, quote: null, inheritedQuote: null },
+  ] });
+  const card = async (date: string) => (await championStatus(request(`/api/me/champion-status?date=${date}`, { cookie }))).json();
+  expect(await card(second)).toMatchObject({ featured: { date: second, isMine: true, quote: "改写第一句", inherited: true } });
+  expect(await card(latest)).toMatchObject({ hasQuote: false, featured: { date: latest, quote: "最近的一句", inherited: true } });
+  expect(await card(blank)).toMatchObject({ featured: { date: blank, quote: null, inherited: false } });
+  const quoteAt = async (date: string, period = "day") => {
+    const report = await teamUsage(request(`/api/team-usage?period=${period}&date=${date}`, { cookie }));
+    return (await report.json()).users[0].currentQuote;
+  };
+  expect(await quoteAt(blank)).toBeUndefined();
+  expect(await quoteAt(second)).toBe("改写第一句");
+  expect(await quoteAt(blank, "month")).toBe("改写第一句");
+  expect(await quoteAt(latest)).toBe("最近的一句");
+  await save(second, "补写第二句");
+  expect(await quoteAt(second)).toBe("补写第二句");
+  expect(getUserProfile(winner).currentQuote).toBe("最近的一句");
+});
+
+it("restricts edits to the winning member and validates date, whitespace and the 50-code-point limit", async () => {
+  vi.stubEnv("AIW_TIMEZONE", "Asia/Shanghai");
+  vi.setSystemTime(new Date("2026-12-13T15:55:00Z"));
+  const winner = await setLogin("star", password);
+  const other = await setLogin("other", password);
+  const cookie = await cookieFor("star");
+  const date = "2026-12-13";
+  setTodayChampion(date, winner);
+  setTodayChampion("2026-12-12", other, "原文");
+  const post = (body: object) => saveQuote(request("/api/me/quote", { method: "POST", cookie, body }));
+  expect((await championQuotes(request("/api/me/quote"))).status).toBe(401);
+  expect((await saveQuote(request("/api/me/quote", { method: "POST", body: { date, quote: "访客" } }))).status).toBe(401);
+  expect((await post({ date: "2026-12-12", quote: "不能代写" })).status).toBe(403);
+  expect((await post({ date: "2026-12-11", quote: "当天没有评奖" })).status).toBe(403);
+  expect(getTodayChampion("2026-12-12")?.quote).toBe("原文");
+  for (const invalid of ["2026-11-31", "2026-12-14", ""]) {
+    expect((await post({ date: invalid, quote: "无效日期" })).status).toBe(400);
+    expect((await championStatus(request(`/api/me/champion-status?date=${invalid}`, { cookie }))).status).toBe(400);
+  }
+  expect((await post({ date, quote: " \t\n　" })).status).toBe(400);
+  expect((await post({ date, quote: "🏆".repeat(51) })).status).toBe(400);
+  expect(getTodayChampion(date)?.quote).toBeNull();
+  expect((await post({ quote: "旧版当天提交" })).status).toBe(200);
+  expect((await post({ date, quote: "🏆".repeat(50) })).status).toBe(200);
+  expect((await post({ quote: "另一个旧标签页里的草稿" })).status).toBe(409);
+  expect(getTodayChampion(date)?.quote).toBe("🏆".repeat(50));
+  expect(getUserProfile(winner).currentQuote).toBe("🏆".repeat(50));
 });
 
 it("rejects cross-origin login and logout, revokes sessions on logout and password reset", async () => {

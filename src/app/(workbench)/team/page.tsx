@@ -1,18 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, MessageCircle } from "lucide-react";
-import { apiRequest, useApi } from "@/components/ClientPage";
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
+import { ChevronDown, MessageCircle, Trophy } from "lucide-react";
+import { useApi } from "@/components/ClientPage";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { PodiumDisplay } from "@/components/PodiumDisplay";
 import podiumStyles from "@/components/PodiumDisplay.module.css";
 import { PodiumCommentModal } from "@/components/PodiumCommentModal";
 import { buildRainDrops, PodiumCommentRain, type PodiumRainDrop } from "@/components/PodiumCommentRain";
 import { AvatarDisplay } from "@/components/AvatarDisplay";
-import { YesterdayChampion } from "@/components/YesterdayChampion";
+import { DailyChampionCard } from "@/components/DailyChampionCard";
 import { ChampionQuoteDialog } from "@/components/ChampionQuoteDialog";
+import type { ChampionStatus } from "@/lib/champion";
 import { DEFAULT_USD_TO_CNY, formatMoneyDisplay, toCnyRate } from "@/lib/finance";
-import type { PodiumCommentRecord, PodiumCommentScope, PodiumCommentsResponse } from "@/lib/podium-comments";
+import { podiumScopeKey, type PodiumCommentRecord, type PodiumCommentScope, type PodiumCommentsResponse } from "@/lib/podium-comments";
 import { DEFAULT_CNY_RATE } from "@/lib/shared-quota";
 import type { TeamMember, TeamReport } from "@/lib/team-spend";
 import { usagePeriods, type UsagePeriod } from "@/lib/usage-analytics";
@@ -86,22 +88,30 @@ function UsageRanking({
 }) {
   const ranked = users
     .map((member) => ({ member, value: member[metric] }))
-    .sort((a, b) => compare(a.value, b.value) || a.member.label.localeCompare(b.member.label));
+    .sort((a, b) => compare(a.value, b.value) || (metric === "tokens"
+      ? (b.member.requests ?? 0) - (a.member.requests ?? 0) || a.member.userId - b.member.userId
+      : a.member.label.localeCompare(b.member.label)));
 
   const podium = ranked.filter((item): item is { member: TeamMember; value: number } => item.value !== null && item.value > 0).slice(0, 3);
   const top1 = podium[0]?.member ?? null;
-  const top1UserId = top1?.userId ?? 0;
-
+  const metricText = metric === "requests" ? "请求数" : "Tokens";
+  const scopeLabel = `${periodLabel}用量榜（${metricText}） · ${rangeStart}${rangeStart !== rangeEnd ? ` 至 ${rangeEnd}` : ""}`;
+  const activeScope = top1 ? { period, rangeStart, rangeEnd, metric, targetUserId: top1.userId } : null;
+  const scopeKey = activeScope ? podiumScopeKey(activeScope) : "";
   const autoRainEnabled = useSyncExternalStore(subscribeAutoRainPref, getAutoRainSnapshot, () => true);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [loadedScopeKey, setLoadedScopeKey] = useState("");
-  const [comments, setComments] = useState<PodiumCommentRecord[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [editor, setEditor] = useState<{
+    scope: PodiumCommentScope; label: string; name: string; avatarUrl?: string;
+  } | null>(null);
+  const stale = !!editor && podiumScopeKey(editor.scope) !== scopeKey;
+  const query = activeScope && new URLSearchParams({
+    period, start: rangeStart, end: rangeEnd, metric, targetUserId: String(activeScope.targetUserId),
+  });
+  // Changing the refresh interval also revalidates on open. useApi cancels older reads on writes and scope changes.
+  const feed = useApi<PodiumCommentsResponse | null>(query ? `/api/team-podium-comments?${query}` : null, null, editor ? 15_000 : 60_000);
+  const visibleCount = feed.data?.totalCount ?? 0;
   const [drops, setDrops] = useState<PodiumRainDrop[]>([]);
   const playedKeysRef = useRef<Set<string>>(new Set());
   const localDropSeqRef = useRef(0);
-
-  const scopeKey = top1UserId > 0 ? `${period}:${rangeStart}:${rangeEnd}:${metric}:${top1UserId}` : "";
 
   const enqueueRain = useCallback((items: readonly PodiumCommentRecord[], key: string) => {
     if (items.length === 0) return;
@@ -154,72 +164,31 @@ function UsageRanking({
   }, [metric, period, rangeEnd, rangeStart]);
 
   useEffect(() => {
-    if (!scopeKey || !top1UserId) return;
-
-    let cancelled = false;
-    const query = new URLSearchParams({
-      period,
-      start: rangeStart,
-      end: rangeEnd,
-      metric,
-      targetUserId: String(top1UserId),
+    if (!scopeKey || !feed.data || playedKeysRef.current.has(scopeKey)) return;
+    const { items } = feed.data;
+    const frame = window.requestAnimationFrame(() => {
+      playedKeysRef.current.add(scopeKey);
+      if (autoRainEnabled) enqueueRain(items, scopeKey);
     });
+    return () => window.cancelAnimationFrame(frame);
+  }, [autoRainEnabled, enqueueRain, feed.data, scopeKey]);
 
-    apiRequest<PodiumCommentsResponse>(`/api/team-podium-comments?${query.toString()}`)
-      .then((res) => {
-        if (cancelled) return;
-        setComments(res.items);
-        setTotalCount(res.totalCount);
-        setLoadedScopeKey(scopeKey);
-        if (autoRainEnabled && res.items.length > 0 && !playedKeysRef.current.has(scopeKey)) {
-          playedKeysRef.current.add(scopeKey);
-          enqueueRain(res.items, scopeKey);
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setComments([]);
-        setTotalCount(0);
-        setLoadedScopeKey(scopeKey);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [autoRainEnabled, enqueueRain, metric, period, rangeEnd, rangeStart, scopeKey, top1UserId]);
-
-  if (!ranked.some((item) => item.value !== null)) {
+  if (!editor && !ranked.some((item) => item.value !== null)) {
     return <p className="empty">本周期暂无已报告用量</p>;
   }
 
   const remaining = ranked.slice(podium.length);
-  const metricText = metric === "requests" ? "请求数" : "Tokens";
-  const isCurrentScopeLoaded = Boolean(scopeKey) && loadedScopeKey === scopeKey;
-  const visibleComments = isCurrentScopeLoaded ? comments : [];
-  const visibleCount = isCurrentScopeLoaded ? totalCount : 0;
-
-  const activeScope: PodiumCommentScope | null = top1
-    ? {
-        period,
-        rangeStart,
-        rangeEnd,
-        metric,
-        targetUserId: top1.userId,
-      }
-    : null;
-
-  const scopeLabel = `${periodLabel}用量榜（${metricText}） · ${rangeStart}${rangeStart !== rangeEnd ? ` 至 ${rangeEnd}` : ""}`;
 
   return <>
-    <PodiumCommentRain drops={drops} onDropFinished={handleDropFinished} />
+    <PodiumCommentRain drops={drops.filter(drop => podiumScopeKey(drop.comment) === scopeKey)} onDropFinished={handleDropFinished} />
     <PodiumDisplay
       members={podium}
       metricLabel={metricText}
-      top1Footer={top1 ? (
+      top1Footer={top1 && activeScope ? (
         <button
           type="button"
           className={podiumStyles.commentTrigger}
-          onClick={() => setModalOpen(true)}
+          onClick={() => setEditor({ scope: activeScope, label: scopeLabel, name: top1.label, avatarUrl: top1.avatarUrl })}
           aria-label={visibleCount > 0 ? `查看并给 ${top1.label} 留言（已有 ${visibleCount} 条）` : `给榜首 ${top1.label} 留言`}
         >
           <MessageCircle size={13} aria-hidden="true" />
@@ -227,31 +196,27 @@ function UsageRanking({
         </button>
       ) : undefined}
     />
-    {modalOpen && top1 && activeScope && (
+    {editor && (
       <PodiumCommentModal
-        scope={activeScope}
-        scopeLabel={scopeLabel}
-        targetName={top1.label}
-        targetAvatarUrl={top1.avatarUrl}
-        comments={visibleComments}
-        loading={!isCurrentScopeLoaded}
+        scope={stale || !activeScope ? editor.scope : activeScope}
+        scopeLabel={stale ? editor.label : scopeLabel}
+        targetName={editor.name}
+        targetAvatarUrl={editor.avatarUrl}
+        stale={stale}
+        comments={stale ? [] : feed.data?.items ?? []}
+        loading={feed.loading}
+        loadError={feed.error}
+        onRetry={() => void feed.refresh()}
         autoRainEnabled={autoRainEnabled}
         onToggleAutoRain={() => setAutoRainSnapshot(!autoRainEnabled)}
-        onReplayRain={() => {
-          enqueueRain(visibleComments, `${scopeKey}-replay`);
-        }}
-        onPreviewLocalDrop={(localEmoji) => handlePreviewLocalDrop(localEmoji, top1.userId)}
-        onCommentCreated={(comment, nextTotal) => {
-          setComments((prev) => [comment, ...prev]);
-          setTotalCount(nextTotal);
-          setLoadedScopeKey(scopeKey);
+        onReplayRain={() => enqueueRain(feed.data?.items ?? [], `${scopeKey}-replay`)}
+        onPreviewLocalDrop={(localEmoji) => handlePreviewLocalDrop(localEmoji, editor.scope.targetUserId)}
+        onCommentCreated={(comment) => {
+          void feed.refresh();
           enqueueRain([comment], `${scopeKey}-new-${comment.id}`);
         }}
-        onCommentDeleted={(commentId) => {
-          setComments((prev) => prev.filter((item) => item.id !== commentId));
-          setTotalCount((prev) => Math.max(0, prev - 1));
-        }}
-        onClose={() => setModalOpen(false)}
+        onCommentDeleted={() => void feed.refresh()}
+        onClose={() => setEditor(null)}
       />
     )}
     {remaining.length > 0 && <ol className={styles.ranking} role="list" start={podium.length + 1}>{remaining.map(({ member, value }, index) => {
@@ -394,13 +359,12 @@ function CostRanking({ users, currency, periodDays }: { users: TeamMember[]; cur
   </>;
 }
 
-function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoice, setCurrencyChoice }: {
-  period: UsagePeriod; date: string; setToday: (date: string) => void;
+function TeamRankings({ report, date, metric, setMetric, currencyChoice, setCurrencyChoice }: {
+  report: ReturnType<typeof useApi<TeamReport | null>>; date: string;
   metric: Metric; setMetric: (value: Metric) => void;
   currencyChoice: string; setCurrencyChoice: (value: string) => void;
 }) {
-  const { data, error, refresh } = useApi<TeamReport | null>(`/api/team-usage?period=${period}${date ? `&date=${encodeURIComponent(date)}` : ""}`, null, 60_000);
-  const reportedToday = data?.today;
+  const { data, error, refresh } = report;
   const hasForeignCurrency = Boolean(data?.currencies.some((c) => c !== "CNY"));
   const hasAnyGemini = Boolean(data?.users.some((u) => (u.gemini?.tokens ?? 0) > 0 || (u.gemini?.requests ?? 0) > 0));
   const hasAnyDsh = Boolean(data?.users.some((u) => (u.dsh?.costCny ?? 0) > 0));
@@ -412,12 +376,10 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
       ? currencyChoice
       : defaultCurrency;
 
-  // Keep the date control available while a new period is loading.
-  useEffect(() => { if (reportedToday) setToday(reportedToday); }, [reportedToday, setToday]);
   if (error && !data) return <div className="notice page-error" role="alert">{error} <button className="button small" onClick={() => void refresh()}>重新读取</button></div>;
   if (!data) return <p className="empty" role="status">正在读取团队用量…</p>;
 
-  const label = date ? ({ day: "当日", week: "当周", month: "当月" } as const)[period] : usagePeriods[period];
+  const label = date ? ({ day: "当日", week: "当周", month: "当月" } as const)[data.period] : usagePeriods[data.period];
   const unknownCurrency = data.users.reduce((total, user) => total + user.unpricedApiRows, 0);
   const unknownPlanCurrency = data.users.reduce((total, user) => total + (user.unknownPlanCurrency ?? 0), 0);
 
@@ -425,7 +387,7 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
     {error && <div className="notice page-error" role="alert">刷新失败，正在显示上次同步的排行。<button className="button small" onClick={() => void refresh()}>重新读取</button></div>}
     
     <p className={styles.periodLabel}>
-      {data.start}{data.start !== data.end && ` 至 ${data.end}`} · 北京时间 · {data.users.length} 位成员 · 每日 23:50 按总 Tokens 评选昨日冠军
+      {data.start}{data.start !== data.end && ` 至 ${data.end}`} · 北京时间 · {data.users.length} 位成员 · 每日 23:50 按当日总 Tokens 评选 AI 之王，同分看请求数
     </p>
     <section className={styles.section} aria-labelledby="usage-ranking-heading">
       <div className={styles.sectionHeader}>
@@ -471,27 +433,43 @@ function TeamRankings({ period, date, setToday, metric, setMetric, currencyChoic
   </>;
 }
 
-export default function TeamPage() {
-  const champion = useApi<{ today: string; isChampionToday: boolean; hasQuote: boolean; yesterdayChampion: { name: string; quote: string } | null } | null>("/api/me/champion-status", null);
-  const championToday = champion.data?.today ?? "";
-  const [submittedOn, setSubmittedOn] = useState("");
+function TeamContent() {
+  const editDate = useSearchParams().get("quote");
   const [period, setPeriod] = useState<UsagePeriod>("day");
   const [date, setDate] = useState("");
-  const [today, setToday] = useState("");
   const [metric, setMetric] = useState<Metric>("tokens");
   const [currencyChoice, setCurrencyChoice] = useState("");
+  const report = useApi<TeamReport | null>(`/api/team-usage?period=${period}${date ? `&date=${encodeURIComponent(date)}` : ""}`, null, 60_000);
+  const champion = useApi<ChampionStatus | null>(`/api/me/champion-status${date ? `?date=${encodeURIComponent(date)}` : ""}`, null);
+  const today = champion.data?.today ?? report.lastData?.today ?? "";
+  const myLatestDate = champion.lastData?.myLatestDate;
+
+  function editQuote(awardDate: string | null) {
+    const url = new URL(window.location.href);
+    if (awardDate) url.searchParams.set("quote", awardDate);
+    else url.searchParams.delete("quote");
+    window.history.replaceState(null, "", url);
+  }
+
   return <>
     <WorkspaceHeader area="team">
-      {champion.data?.isChampionToday && !champion.data.hasQuote && championToday !== submittedOn && (
-        <ChampionQuoteDialog key={championToday} onSaved={() => { setSubmittedOn(championToday); void champion.refresh(); }} />
-      )}
+      {myLatestDate && <button type="button" className="button small" onClick={() => editQuote(myLatestDate)}>
+        <Trophy size={15} aria-hidden="true" />我的冠军名言
+      </button>}
     </WorkspaceHeader>
     <div className={styles.controls}>
       <div className="filters" role="group" aria-label="统计周期">{([["day", "日"], ["week", "周"], ["month", "月"]] as const).map(([key, label]) => <button key={key} type="button" className={`filter${period === key ? " active" : ""}`} aria-pressed={period === key} onClick={() => setPeriod(key)}>{label}</button>)}</div>
       <div className={styles.dateControls}><label className={styles.currencySelect}>统计日期<input type="date" className="analytics-input" min="1000-01-01" max={today || undefined} value={date || today} disabled={!today} onChange={(event) => { if (event.target.validity.valid) setDate(event.target.value === today ? "" : event.target.value); }} /></label>
         {date && <button className="button small" type="button" onClick={() => setDate("")}>回到当前</button>}</div>
     </div>
-    {champion.data?.yesterdayChampion && <YesterdayChampion {...champion.data.yesterdayChampion} />}
-    <TeamRankings key={`${period}:${date}`} period={period} date={date} setToday={setToday} metric={metric} setMetric={setMetric} currencyChoice={currencyChoice} setCurrencyChoice={setCurrencyChoice} />
+    {champion.error && <div className="notice page-error" role="alert">每日之星读取失败。<button type="button" className="button small" onClick={() => void champion.refresh()}>重新读取</button></div>}
+    {champion.data && <DailyChampionCard status={champion.data} onEdit={editQuote} />}
+    <TeamRankings key={`${period}:${date}`} report={report} date={date} metric={metric} setMetric={setMetric} currencyChoice={currencyChoice} setCurrencyChoice={setCurrencyChoice} />
+    {editDate !== null && <ChampionQuoteDialog date={editDate} onDateChange={editQuote} onClose={() => editQuote(null)}
+      onSaved={() => { void champion.refresh(); void report.refresh(); }} />}
   </>;
+}
+
+export default function TeamPage() {
+  return <Suspense><TeamContent /></Suspense>;
 }

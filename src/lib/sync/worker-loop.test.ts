@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, getDb } from "@/db/client";
-import { claimDailyChampionNotification, closeIdentity, getIdentityDb, getPreviousChampionQuote, getTodayChampion, setLogin, setUserQuote, updateChampionQuote, updateMemberProfile } from "@/db/identity";
+import { claimDailyChampionNotification, closeIdentity, getIdentityDb, getPreviousChampionQuote, getTodayChampion, setLogin, updateChampionQuote, updateMemberProfile } from "@/db/identity";
 import { POST as signIn } from "@/app/api/auth/login/route";
 import { GET as getChampionStatus } from "@/app/api/me/champion-status/route";
 import { createSharedQuotaPool, issueSharedQuotaToken, recordSharedQuotaReport } from "@/db/shared-quota";
@@ -90,7 +90,8 @@ describe("Worker loop reliability, ordering, recovery, and pruning", () => {
     vi.setSystemTime(new Date(`${followingDate}T15:50:00Z`));
     await checkAndNotifyDailyChampion("Asia/Shanghai", origin);
     await checkAndNotifyDailyChampion("Asia/Shanghai", origin);
-    expect(send).toHaveBeenCalledExactlyOnceWith("winner@example.test", "成员 02", `${origin}/team`, {
+    expect(send).toHaveBeenCalledExactlyOnceWith("winner@example.test", "成员 02", `${origin}/login?quote=${followingDate}`, {
+      awardDate: followingDate,
       idempotencyKey: `daily-champion/${followingDate}/2`,
     });
   });
@@ -152,7 +153,8 @@ describe("Worker loop reliability, ordering, recovery, and pruning", () => {
     vi.setSystemTime(new Date(`${date}T15:50:00Z`));
     await checkAndNotifyDailyChampion("Asia/Shanghai", origin);
     expect(getTodayChampion(date)?.userId).toBe(2);
-    expect(send).toHaveBeenCalledExactlyOnceWith("float@example.test", "成员 02", `${origin}/team`, {
+    expect(send).toHaveBeenCalledExactlyOnceWith("float@example.test", "成员 02", `${origin}/login?quote=${date}`, {
+      awardDate: date,
       idempotencyKey: `daily-champion/${date}/2`,
     });
 
@@ -172,7 +174,8 @@ describe("Worker loop reliability, ordering, recovery, and pruning", () => {
     expect(getTodayChampion(date)?.userId).toBe(2);
     expect(getTodayChampion(nextDate)?.userId).toBe(2);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send).toHaveBeenNthCalledWith(2, "float@example.test", "成员 02", `${origin}/team`, {
+    expect(send).toHaveBeenNthCalledWith(2, "float@example.test", "成员 02", `${origin}/login?quote=${nextDate}`, {
+      awardDate: nextDate,
       idempotencyKey: `daily-champion/${nextDate}/2`,
     });
   });
@@ -196,7 +199,6 @@ describe("Worker loop reliability, ordering, recovery, and pruning", () => {
     vi.setSystemTime(new Date(`${day1}T15:50:00Z`));
     await checkAndNotifyDailyChampion("Asia/Shanghai", origin);
     expect(updateChampionQuote(2, day1, "第一天名言")).toBe(true);
-    setUserQuote(2, "第一天名言");
 
     vi.setSystemTime(new Date(`${day2}T15:50:00Z`));
     await checkAndNotifyDailyChampion("Asia/Shanghai", origin);
@@ -236,7 +238,6 @@ describe("Worker loop reliability, ordering, recovery, and pruning", () => {
     vi.setSystemTime(new Date(`${day3}T15:50:00Z`));
     await checkAndNotifyDailyChampion("Asia/Shanghai", origin);
     expect(updateChampionQuote(2, day3, "第三天名言")).toBe(true);
-    setUserQuote(2, "第三天名言");
     expect(getPreviousChampionQuote(2, day2)).toBeNull();
   });
 
@@ -304,9 +305,11 @@ describe("Worker loop reliability, ordering, recovery, and pruning", () => {
     expect(getTodayChampion(day)?.userId).toBe(2);
     expect(send).toHaveBeenCalledTimes(1);
 
-    // Retry after transient error succeeds and marks notified
+    // A retry after midnight must link to the original award.
+    vi.setSystemTime(new Date(`${day}T16:10:00Z`));
     expect(await checkAndNotifyDailyChampion("Asia/Shanghai", origin, day)).toBe(true);
     expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
 
     // Further calls on same day are deduplicated
     expect(await checkAndNotifyDailyChampion("Asia/Shanghai", origin, day)).toBe(true);

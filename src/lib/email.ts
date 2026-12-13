@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { Resend } from "resend";
+import { MAX_QUOTE_LENGTH } from "@/lib/champion";
 
 let resend: Resend | null = null;
 
@@ -102,31 +103,33 @@ export async function sendChampionNotification(
   userEmail: string,
   userName: string,
   quoteLink: string,
-  options?: { idempotencyKey?: string },
+  options: { awardDate: string; idempotencyKey?: string },
 ): Promise<void> {
+  const title = `恭喜你成为 ${options.awardDate} 的 AI 之王！`;
+  const hint = `名言最多 ${MAX_QUOTE_LENGTH} 字，团队成员可见。你可以随时在「团队排行 → 我的冠军名言」按获奖日期补写或修改。`;
   const message: EmailPayload = {
     to: userEmail,
-    subject: "🏆 恭喜！你成为了今日 AI 之王",
+    subject: `🏆 ${title}`,
     html: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
           <h1 style="color: #f59e0b; text-align: center;">🏆 恭喜！</h1>
           <p style="font-size: 16px; line-height: 1.6;">亲爱的 <strong>${escapeHtml(userName)}</strong>，</p>
           <p style="font-size: 16px; line-height: 1.6;">
-            恭喜你成为今日 AI 之王！你在今天的 token 消费中排名第一，表现卓越！
+            ${escapeHtml(title)}你的当日 Tokens 用量排名第一。
           </p>
           <p style="font-size: 16px; line-height: 1.6;">
-            作为今日冠军，你有机会留下一句名言，与所有成员分享你的智慧。
+            为这次获奖写一句名言，和团队分享吧。
           </p>
           <div style="text-align: center; margin: 30px 0;">
             <a href="${escapeHtml(quoteLink)}"
                style="background-color: #f59e0b; color: white; padding: 12px 24px; 
                       text-decoration: none; border-radius: 6px; font-weight: bold; 
                       display: inline-block;">
-              填写我的名言
+              编辑这一天的名言
             </a>
           </div>
           <p style="font-size: 14px; color: #666; line-height: 1.6;">
-            温馨提示：名言限制在 50 字以内，且只能提交一次，请认真思考后再提交哦！
+            ${hint}
           </p>
           <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;" />
           <p style="font-size: 12px; color: #999; text-align: center;">
@@ -137,14 +140,14 @@ export async function sendChampionNotification(
     text: `
 恭喜 ${userName}！
 
-你成为了今日 AI 之王！你在今天的 token 消费中排名第一，表现卓越！
+${title}你的当日 Tokens 用量排名第一。
 
-作为今日冠军，你有机会留下一句名言，与所有成员分享你的智慧。
+为这次获奖写一句名言，和团队分享吧。
 
-请访问以下链接填写你的名言：
+编辑这一天的名言
 ${quoteLink}
 
-温馨提示：名言限制在 50 字以内，且只能提交一次，请认真思考后再提交哦！
+${hint}
 
 此邮件由爱之家自动发送，请勿回复
     `.trim(),

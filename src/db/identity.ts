@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { dataRoot, hardenSqlitePermissions } from "@/lib/paths";
+import type { ChampionQuote } from "@/lib/champion";
+import { shiftUsageDate } from "@/lib/usage-analytics";
 import { isNewPasswordLengthValid, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/password-policy";
 import { codexMockEnabled, quotaReportSchema, type ConnectorMode, type ConnectorState, type QuotaReport } from "@/lib/codex-connector";
 import {
@@ -1080,18 +1082,16 @@ export function boardAvatarUrl(userId: number, avatarData: string) {
   return `/api/users/${userId}/avatar?v=${version}`;
 }
 
-export function getBoardProfile(userId: number) {
+export function getBoardProfile(userId: number, asOf?: string) {
   const { avatarData, currentQuote } = getUserProfile(userId);
-  return { avatarUrl: avatarData ? boardAvatarUrl(userId, avatarData) : undefined, currentQuote };
+  return {
+    avatarUrl: avatarData ? boardAvatarUrl(userId, avatarData) : undefined,
+    currentQuote: asOf ? getChampionQuoteThrough(userId, asOf) ?? undefined : currentQuote,
+  };
 }
 
 export function setUserAvatar(userId: number, avatarData: string | null): void {
   const result = identity().prepare("UPDATE users SET avatar_data = ? WHERE id = ?").run(avatarData, userId);
-  if (!result.changes) throw new Error("找不到用户");
-}
-
-export function setUserQuote(userId: number, quote: string): void {
-  const result = identity().prepare("UPDATE users SET current_quote = ? WHERE id = ?").run(quote, userId);
   if (!result.changes) throw new Error("找不到用户");
 }
 
@@ -1267,41 +1267,75 @@ export function findPendingChampionNotificationDate(minDate: string, excludeDate
   return rows.find((row) => !excluded.has(row.date))?.date ?? null;
 }
 
-export function updateChampionQuote(userId: number, date: string, quote: string): boolean {
-  const result = identity().prepare(`
-    UPDATE daily_champions 
-    SET quote = ? 
-    WHERE user_id = ? AND date = ?
-  `).run(quote, userId, date);
-  
-  return Boolean(result.changes);
+export function latestChampionDate(userId: number, today: string): string | null {
+  const row = identity().prepare(`
+    SELECT date FROM daily_champions WHERE user_id = ? AND date <= ? ORDER BY date DESC LIMIT 1
+  `).get(userId, today);
+  return row ? String(row.date) : null;
 }
 
-export function getYesterdayChampion(yesterday: string): DailyChampion | null {
-  return getTodayChampion(yesterday);
+export function listChampionQuotes(userId: number, today: string): ChampionQuote[] {
+  const rows = identity().prepare(`
+    SELECT date, quote FROM daily_champions WHERE user_id = ? AND date <= ? ORDER BY date
+  `).all(userId, today) as { date: string; quote: string | null }[];
+  // Only fall back to the legacy profile when no dated quote exists.
+  let previous = rows.length && !rows.some(row => row.quote?.trim())
+    ? getPreviousChampionQuote(userId, rows[0].date) : null;
+  return rows.map(row => {
+    const quote = row.quote?.trim() || null;
+    const inheritedQuote = quote ? null : previous;
+    if (quote) previous = quote;
+    return { date: row.date, quote, inheritedQuote };
+  }).reverse();
 }
 
-export function getPreviousChampionQuote(userId: number, beforeDate: string): string | null {
+export function updateChampionQuote(userId: number, date: string, quote: string, mode: "edit" | "first" = "edit"): boolean {
+  const db = identity();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = db.prepare(`
+      UPDATE daily_champions SET quote = ? WHERE user_id = ? AND date = ?
+        AND (? = 'edit' OR quote IS NULL)
+    `).run(quote, userId, date, mode);
+    if (result.changes) {
+      // The podium uses the most recent award with a quote, not the last edit.
+      db.prepare(`
+        UPDATE users SET current_quote = (
+          SELECT quote FROM daily_champions
+          WHERE user_id = ? AND quote IS NOT NULL AND trim(quote) != ''
+          ORDER BY date DESC LIMIT 1
+        ) WHERE id = ?
+      `).run(userId, userId);
+    }
+    db.exec("COMMIT");
+    return Boolean(result.changes);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function getChampionQuoteThrough(userId: number, date: string): string | null {
   const db = identity();
   const earlier = db.prepare(`
     SELECT quote
     FROM daily_champions
-    WHERE user_id = ? AND date < ? AND quote IS NOT NULL AND trim(quote) != ''
+    WHERE user_id = ? AND date <= ? AND quote IS NOT NULL AND trim(quote) != ''
     ORDER BY date DESC
     LIMIT 1
-  `).get(userId, beforeDate) as { quote: string } | undefined;
+  `).get(userId, date) as { quote: string } | undefined;
   if (earlier?.quote) return earlier.quote.trim();
 
-  const hasLaterQuote = db.prepare(`
-    SELECT 1
-    FROM daily_champions
-    WHERE user_id = ? AND date > ? AND quote IS NOT NULL AND trim(quote) != ''
-    LIMIT 1
-  `).get(userId, beforeDate);
-  if (hasLaterQuote) return null;
+  const legacy = db.prepare(`
+    SELECT current_quote FROM users WHERE id = ? AND NOT EXISTS (
+      SELECT 1 FROM daily_champions WHERE user_id = ? AND date > ? AND quote IS NOT NULL AND trim(quote) != ''
+    )
+  `).get(userId, userId, date) as { current_quote: string | null } | undefined;
+  return legacy?.current_quote?.trim() || null;
+}
 
-  const current = getUserProfile(userId).currentQuote?.trim();
-  return current || null;
+export function getPreviousChampionQuote(userId: number, beforeDate: string): string | null {
+  return getChampionQuoteThrough(userId, shiftUsageDate(beforeDate, -1));
 }
 
 export function getNotificationEmail(userId: number): string | null {
