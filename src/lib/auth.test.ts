@@ -302,6 +302,8 @@ it("restricts edits to the winning member and validates date, whitespace and the
   expect(getTodayChampion(date)?.quote).toBeNull();
   expect((await post({ quote: "旧版当天提交" })).status).toBe(200);
   expect((await post({ date, quote: "🏆".repeat(50) })).status).toBe(200);
+  expect((await post({ quote: "另一个旧标签页里的草稿" })).status).toBe(409);
+  expect(getTodayChampion(date)?.quote).toBe("🏆".repeat(50));
   expect(getUserProfile(winner).currentQuote).toBe("🏆".repeat(50));
 });
 

@@ -1289,13 +1289,14 @@ export function listChampionQuotes(userId: number, today: string): ChampionQuote
   }).reverse();
 }
 
-export function updateChampionQuote(userId: number, date: string, quote: string): boolean {
+export function updateChampionQuote(userId: number, date: string, quote: string, mode: "edit" | "first" = "edit"): boolean {
   const db = identity();
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = db.prepare(`
       UPDATE daily_champions SET quote = ? WHERE user_id = ? AND date = ?
-    `).run(quote, userId, date);
+        AND (? = 'edit' OR quote IS NULL)
+    `).run(quote, userId, date, mode);
     if (result.changes) {
       // The podium uses the most recent award with a quote, not the last edit.
       db.prepare(`

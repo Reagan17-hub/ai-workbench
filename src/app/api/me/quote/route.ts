@@ -23,12 +23,16 @@ export const POST = withWorkspace(async (request) => {
   try {
     assertSameOrigin(request);
     const today = todayInTimezone();
-    // Older clients only have an editor for today's award.
-    const { date = today, quote } = quoteSchema.parse(await readAuthBody(request, 1024));
+    const body = quoteSchema.parse(await readAuthBody(request, 1024));
+    const { date = today, quote } = body;
     if (date > today) {
       return NextResponse.json({ error: "获奖日期无效", success: false }, { status: 400 });
     }
-    if (!updateChampionQuote(workspaceId(), date, quote)) {
+    // A pre-upgrade tab never sent a date and only supported first-time submissions.
+    if (!updateChampionQuote(workspaceId(), date, quote, body.date ? "edit" : "first")) {
+      if (!body.date) {
+        return NextResponse.json({ error: "请刷新团队排行，从「我的冠军名言」选择获奖日期后再保存", success: false }, { status: 409 });
+      }
       return NextResponse.json({ error: "只有当天的 AI 之王可以修改这条名言", success: false }, { status: 403 });
     }
     return NextResponse.json({ success: true, date, quote, message: "冠军名言已保存" });
