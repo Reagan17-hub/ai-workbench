@@ -60,7 +60,8 @@ function poolAlert(pool: HomeSharedQuotaSummary, now: number): DashboardAlert | 
   if (pending) updates.push(quotaSyncLabel(lastSyncedAt, tokenActive, now));
   for (const [label, window] of [["5 小时", pool.active5h], ["周", pool.activeWeekly]] as const) {
     if (!window || Date.parse(window.resetAt) <= now) {
-      if (!pending) updates.push(`${label}额度暂无快照`);
+      const state = pool.collection?.[label === "周" ? "weekly" : "5h"];
+      if (!pending && state !== "not-returned") updates.push(`${label}额度暂无快照`);
     } else if (quotaSnapshotStale(window.sampledAt, now)) {
       updates.push(`${label}额度快照已过期`);
     } else if (window.remainingPercent <= 15) {

@@ -13,7 +13,7 @@ import { POST as postReport } from "@/app/api/shared-quota/report/route";
 import { GET as downloadReporter } from "@/app/api/shared-quota/download/route";
 import { closeDb } from "@/db/client";
 import { closeIdentity, getIdentityDb, getTodayChampion, setLogin, updateTeamAlias } from "@/db/identity";
-import { createSharedQuotaPool, issueSharedQuotaToken, pruneSharedQuotaHistory, readHomeSharedQuotas, readSharedQuotaPoolsForUser, readTeamGeminiUsageByUser, readUserGeminiAnalyticsDays, recordSharedQuotaReport } from "@/db/shared-quota";
+import { createSharedQuotaPool, issueSharedQuotaToken, pruneSharedQuotaHistory, readHomeSharedQuotas, readSharedQuotaPoolsForUser, readTeamGeminiUsageByUser, readUserGeminiAnalyticsDays, recordManualQuotaSnapshot, recordSharedQuotaReport } from "@/db/shared-quota";
 import { readSiteModelUsage } from "@/db/site-model-usage";
 import { createAccount } from "@/db/repositories";
 import { saveUsageScan } from "@/db/usage-analytics";
@@ -64,6 +64,77 @@ function alignBucket(ms: number) {
 }
 
 describe("shared quota pricing & attribution", () => {
+  it("compares observations across devices, protects manual readings and only acknowledges live windows", async () => {
+    const now = Date.parse("2026-12-16T02:00:00Z");
+    vi.setSystemTime(now);
+    const owner = await setLogin("quota_reader", password);
+    const poolId = createSharedQuotaPool(owner, { name: "Observations" });
+    const { token } = issueSharedQuotaToken(owner, poolId);
+    const at = (minutes: number) => new Date(now + minutes * 60000).toISOString();
+    const snap = (remainingPercent: number, minutes: number, reset = 7200) => ({ modelPool: "gemini", windowKind: "weekly",
+      source: "agy-cli-usage", observedAt: at(minutes), resetAt: at(reset), remainingPercent });
+    const send = async (quota: object[], deviceId = "new") => {
+      const response = await postReport(req("/api/shared-quota/report", { method: "POST", headers: { authorization: `Bearer ${token}` },
+        body: { version: 1, deviceId, sampledAt: at(0), quota, buckets: [],
+          collection: { cli: "ok", usage: "empty", "5h": "not-returned", weekly: "observed" } } }));
+      expect(response.status).toBe(201);
+      return response.json();
+    };
+    const home = () => readHomeSharedQuotas(owner)[0];
+    expect(await send([snap(40, -5)])).toMatchObject({ quotaUpdated: 1, quotaResults: [{ status: "active" }] });
+    expect(await send([snap(40, -5)])).toMatchObject({ quotaUpdated: 0, quotaResults: [{ status: "unchanged" }] });
+    expect(await send([snap(80, -45)], "other")).toMatchObject({ quotaUpdated: 0, quotaResults: [{ status: "ignored" }] });
+    expect(home()).toMatchObject({ lastSyncedAt: at(0), collection: { "5h": "not-returned" }, active5h: null,
+      activeWeekly: { remainingPercent: 40, sampledAt: at(-5), source: "agy-cli-usage" } });
+    recordManualQuotaSnapshot(owner, poolId, { modelPool: "gemini", windowKind: "weekly", resetAt: at(7200), remainingPercent: 22 }, now - 120000);
+    expect(await send([snap(76, -30), { ...snap(25, -20, -10), windowKind: "5h" }])).toMatchObject({
+      quotaUpdated: 0, quotaResults: [{ status: "ignored" }, { status: "archived" }],
+    });
+    expect(await send([{ modelPool: "gemini", windowKind: "weekly", resetAt: at(7200), remainingPercent: 99 }], "legacy")).toMatchObject({ quotaUpdated: 0 });
+    expect(home()).toMatchObject({ active5h: null, activeWeekly: { remainingPercent: 22, source: "manual", sampledAt: at(-2) } });
+    expect(await send([snap(21, 10)])).toMatchObject({ quotaUpdated: 0 });
+    expect(await send([snap(20, -1)])).toMatchObject({ quotaUpdated: 1 });
+  });
+
+  it("a real deadline replaces the placeholder and an earlier correction cannot resurrect the old cycle", async () => {
+    const now = Date.now();
+    const owner = await setLogin("corrected", password);
+    const id = createSharedQuotaPool(owner, { name: "Earlier reset" });
+    const { token } = issueSharedQuotaToken(owner, id);
+    const send = (minutes: number, remainingPercent: number, hours: number, resetEstimated = false) => {
+      const sampledAt = new Date(now - minutes * 60_000).toISOString();
+      return recordSharedQuotaReport(token, { version: 1, deviceId: "fixture", sampledAt, buckets: [], quota: [{
+        modelPool: "gemini", windowKind: "weekly", remainingPercent, resetEstimated,
+        resetAt: new Date(now + hours * 3600_000).toISOString(), observedAt: sampledAt, source: "agy-cli-usage",
+      }] }, now);
+    };
+    send(10, 100, 167, true);
+    send(5, 66, 96);
+    expect(readHomeSharedQuotas(owner)[0].activeWeekly).toMatchObject({ remainingPercent: 66, resetEstimated: false });
+    send(0, 61, 92);
+    expect(readSharedQuotaPoolsForUser(owner)[0].modelPools[0]).toMatchObject({ activeWeekly: { remainingPercent: 61 }, history: [] });
+    expect(readHomeSharedQuotas(owner, now + 93 * 3600_000)[0].activeWeekly).toBeNull();
+  });
+
+  it("protects complete counts on partial scans and never double-books a reclassified Argon request", async () => {
+    const now = Date.now();
+    const owner = await setLogin("model_pool", password);
+    const poolId = createSharedQuotaPool(owner, { name: "Pool change" });
+    const { token } = issueSharedQuotaToken(owner, poolId);
+    const send = (offset: number, modelPool: "argon" | "gemini", requests = 2, partial = false) => recordSharedQuotaReport(token, {
+      version: 1, deviceId: "fixture", sampledAt: new Date(now + offset).toISOString(), quota: [],
+      collection: { usage: partial ? "partial" : "ok", cli: "failed", "5h": "unavailable", weekly: "unavailable" },
+      buckets: [{ bucketStartMs: alignBucket(now), modelPool, model: "Gemini 4 Argon", requests, inputTokens: requests, outputTokens: 0, cacheReadTokens: 0, costUsd: 0 }],
+    }, now);
+    send(-3000, "gemini");
+    send(-2000, "argon");
+    send(-1000, "gemini");
+    expect(send(0, "gemini", 1, true)).toMatchObject({ bucketsStored: 0 });
+    expect(getIdentityDb().prepare("SELECT model_pool, requests FROM shared_quota_buckets WHERE pool_id = ?").all(poolId))
+      .toEqual([{ model_pool: "argon", requests: 2 }]);
+    expect(readHomeSharedQuotas(owner)[0].collection?.usage).toBe("partial");
+  });
+
   it("keeps usage without snapshots, includes the weekly edge, and ages each quota separately", async () => {
     const now = Date.parse("2026-12-12T04:05:00Z");
     vi.setSystemTime(now);
@@ -1017,6 +1088,7 @@ describe("shared quota pricing & attribution", () => {
     expect(cdNames).toContain("agy-cost/plugin/server/mcp-server.mjs");
     expect(cdNames).toContain("agy-cost/lib/win-scheduler.ps1");
     expect(cdNames).toContain("agy-cost/lib/workbench-sync.mjs");
+    expect(cdNames).toContain("agy-cost/lib/official-quota.mjs");
 
     const legacyRes = await downloadRoute.GET(req("/api/shared-quota/download", { cookie: zipCookie }));
     expect(legacyRes.status).toBe(200);

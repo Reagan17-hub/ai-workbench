@@ -61,6 +61,7 @@ export async function POST(request: Request) {
       status: "stored",
       bucketsStored: result.bucketsStored,
       quotaUpdated: result.quotaUpdated,
+      quotaResults: result.quotaResults,
       sampledAt: parsed.data.sampledAt,
     },
     201,

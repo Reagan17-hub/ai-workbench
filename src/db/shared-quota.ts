@@ -8,10 +8,12 @@ import type { AnalyticsDay } from "@/lib/usage-analytics";
 import {
   activeSharedModelPools,
   BUCKET_MS,
+  collectionSchema,
   computeCanonicalBucketCostUsd,
   computeCycleAttribution,
   computeCycleStartMs,
   DEFAULT_CNY_RATE,
+  FUTURE_SKEW_MS,
   isTrackedSharedPool,
   MAX_BUCKET_AGE_MS,
   RESET_JITTER_TOLERANCE_MS,
@@ -25,6 +27,7 @@ import {
   type ModelPoolView,
   type PoolMemberMeta,
   type QuotaSnapshotInput,
+  type QuotaSource,
   type SharedQuotaPoolReport,
   type SharedQuotaReport,
   type StoredBucket,
@@ -247,37 +250,65 @@ export function takeSharedQuotaInvalidAttempt(): boolean {
   }
 }
 
+type WindowResult = { modelPool: ModelPool; windowKind: WindowKind; status: "active" | "unchanged" | "archived" | "ignored" };
+
 function upsertQuotaCycleSnapshot(
   db: DatabaseSync,
   poolId: number,
   userId: number,
   deviceId: string,
   snap: QuotaSnapshotInput,
-  sampledAtIso: string,
-  sampledAtMs: number,
-): boolean {
+  reportMs: number,
+  now: number,
+  manual = false,
+): WindowResult["status"] {
+  const sampledAtMs = snap.observedAt ? Date.parse(snap.observedAt) : reportMs;
+  const source: QuotaSource = manual ? "manual" : snap.observedAt ? (snap.source ?? "legacy") : "legacy";
+  const sampledAtIso = new Date(sampledAtMs).toISOString();
   const resetAtMs = Date.parse(snap.resetAt);
-  if (!Number.isFinite(resetAtMs)) return false;
+  if (!Number.isFinite(resetAtMs) || resetAtMs <= sampledAtMs ||
+      sampledAtMs > Math.min(reportMs, now) + FUTURE_SKEW_MS ||
+      (snap.observedAt && now - sampledAtMs > 2 * 3600_000)) return "ignored";
+  const active = resetAtMs > now;
   const remainingPct = roundPct(snap.remainingPercent);
   const usedPct = roundPct(100 - remainingPct);
   const cycleStartMs = computeCycleStartMs(snap.windowKind, remainingPct, resetAtMs, sampledAtMs);
   const tolerance = RESET_JITTER_TOLERANCE_MS[snap.windowKind];
 
   const recent = db.prepare(`
-    SELECT id, cycle_start_ms, reset_at_ms, remaining_pct, sampled_at_ms
+    SELECT id, cycle_start_ms, reset_at_ms, remaining_pct, sampled_at_ms, observation_source, reset_estimated
     FROM shared_quota_cycles
-    WHERE pool_id = ? AND model_pool = ? AND window_kind = ?
-    ORDER BY reset_at_ms DESC, id DESC
+    WHERE pool_id = ? AND model_pool = ? AND window_kind = ? AND superseded = 0
+    ORDER BY (reset_at_ms > ?) DESC, sampled_at_ms DESC, id DESC
     LIMIT 6
-  `).all(poolId, snap.modelPool, snap.windowKind);
+  `).all(poolId, snap.modelPool, snap.windowKind, now);
 
-  const matched = recent.find((row) => Math.abs(Number(row.reset_at_ms) - resetAtMs) <= tolerance);
+  const latest = recent[0];
+  if (active && latest && !manual) {
+    // A heartbeat from an older reporter does not prove a newer observation.
+    if (sampledAtMs < Number(latest.sampled_at_ms) ||
+        (!snap.observedAt && latest.observation_source !== "legacy" && Number(latest.reset_at_ms) > now &&
+         now - Number(latest.sampled_at_ms) < 2 * 3600_000)) return "ignored";
+    if (sampledAtMs === Number(latest.sampled_at_ms)) {
+      return Number(latest.remaining_pct) === remainingPct && Number(latest.reset_at_ms) === resetAtMs
+        ? "unchanged" : "ignored";
+    }
+  }
+  // Match only the current cycle. An archive must never displace a live window,
+  // including when its deadline is just inside the jitter tolerance.
+  const current = latest && Number(latest.reset_at_ms) > now ? latest : null;
+  const sameCycle = current && (resetAtMs <= Number(current.reset_at_ms) + tolerance ||
+    Boolean(current.reset_estimated) || (remainingPct >= 99.95 && Number(current.remaining_pct) >= 99.95));
+  const matched = active
+    ? (sameCycle ? current : null)
+    : recent.find(row => Number(row.reset_at_ms) <= now && Math.abs(Number(row.reset_at_ms) - resetAtMs) <= tolerance);
   if (matched) {
-    if (sampledAtMs < Number(matched.sampled_at_ms)) return false;
+    if (!manual && sampledAtMs < Number(matched.sampled_at_ms)) return "ignored";
     const keepMatchedReset =
+      snap.resetEstimated &&
       remainingPct >= 99.95 &&
       Number(matched.remaining_pct) >= 99.95 &&
-      Number(matched.reset_at_ms) > sampledAtMs;
+      Number(matched.reset_at_ms) > Math.max(now, sampledAtMs);
     const nextResetMs = keepMatchedReset ? Number(matched.reset_at_ms) : resetAtMs;
     const nextStartMs = keepMatchedReset
       ? Number(matched.cycle_start_ms)
@@ -285,30 +316,26 @@ function upsertQuotaCycleSnapshot(
     db.prepare(`
       UPDATE shared_quota_cycles
       SET cycle_start_ms = ?, reset_at_ms = ?, remaining_pct = ?, used_pct = ?,
-          source_user_id = ?, source_device_id = ?, sampled_at = ?, sampled_at_ms = ?
+          source_user_id = ?, source_device_id = ?, sampled_at = ?, sampled_at_ms = ?,
+          observation_source = ?, reset_estimated = ?
       WHERE id = ?
-    `).run(nextStartMs, nextResetMs, remainingPct, usedPct, userId, deviceId, sampledAtIso, sampledAtMs, Number(matched.id));
-    return true;
+    `).run(nextStartMs, nextResetMs, remainingPct, usedPct, userId, deviceId, sampledAtIso, sampledAtMs,
+      source, keepMatchedReset ? Number(matched.reset_estimated) : Number(Boolean(snap.resetEstimated)), Number(matched.id));
+    return active ? "active" : "archived";
   }
 
-  // Avoid creating duplicate idle rows when an untouched 100%-remaining window's reset timestamp slides with `now`.
-  const latest = recent[0];
-  if (latest && Number(latest.remaining_pct) >= 99.95 && remainingPct >= 99.95) {
-    if (sampledAtMs < Number(latest.sampled_at_ms)) return false;
-    db.prepare(`
-      UPDATE shared_quota_cycles
-      SET cycle_start_ms = ?, reset_at_ms = ?, remaining_pct = ?, used_pct = ?,
-          source_user_id = ?, source_device_id = ?, sampled_at = ?, sampled_at_ms = ?
-      WHERE id = ?
-    `).run(cycleStartMs, resetAtMs, remainingPct, usedPct, userId, deviceId, sampledAtIso, sampledAtMs, Number(latest.id));
-    return true;
+  if (active && current) {
+    // Close a still-open cycle at an early reset before recording its successor.
+    db.prepare("UPDATE shared_quota_cycles SET reset_at_ms = ? WHERE id = ?")
+      .run(Math.min(sampledAtMs, Math.max(Number(current.cycle_start_ms), cycleStartMs)), Number(current.id));
   }
 
   db.prepare(`
     INSERT INTO shared_quota_cycles (
       pool_id, model_pool, window_kind, cycle_start_ms, reset_at_ms,
-      remaining_pct, used_pct, source_user_id, source_device_id, sampled_at, sampled_at_ms
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      remaining_pct, used_pct, source_user_id, source_device_id, sampled_at, sampled_at_ms,
+      observation_source, reset_estimated
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     poolId,
     snap.modelPool,
@@ -321,8 +348,10 @@ function upsertQuotaCycleSnapshot(
     deviceId,
     sampledAtIso,
     sampledAtMs,
+    source,
+    Number(Boolean(snap.resetEstimated)),
   );
-  return true;
+  return active ? "active" : "archived";
 }
 
 export function recordManualQuotaSnapshot(
@@ -335,11 +364,10 @@ export function recordManualQuotaSnapshot(
     throw new Error("当前共享套餐仅统计 Gemini 额度池，不统计 Claude 池");
   }
   const db = getIdentityDb();
-  const sampledAtIso = new Date(now).toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
     requireActiveMembership(db, poolId, userId, false);
-    upsertQuotaCycleSnapshot(db, poolId, userId, "manual-web", input, sampledAtIso, now);
+    upsertQuotaCycleSnapshot(db, poolId, userId, "manual-web", input, now, now, true);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -351,7 +379,7 @@ export function recordSharedQuotaReport(
   token: string,
   report: SharedQuotaReport,
   now = Date.now(),
-): { status: "unauthorized" } | { status: "stored"; poolId: number; userId: number; bucketsStored: number; quotaUpdated: number } {
+): { status: "unauthorized" } | { status: "stored"; poolId: number; userId: number; bucketsStored: number; quotaUpdated: number; quotaResults: WindowResult[] } {
   const db = getIdentityDb();
   const hash = hashToken(token);
   const sampledAtMs = Date.parse(report.sampledAt);
@@ -400,17 +428,30 @@ export function recordSharedQuotaReport(
          AND (? = 0 OR excluded.requests >= shared_quota_buckets.requests)
     `);
 
+    const priorArgon = db.prepare(`SELECT model_pool, updated_at, requests FROM shared_quota_buckets
+      WHERE pool_id = ? AND user_id = ? AND device_id = ? AND bucket_start_ms = ? AND model = ?`);
+    const moveArgon = db.prepare(`UPDATE shared_quota_buckets SET model_pool = 'argon'
+      WHERE pool_id = ? AND user_id = ? AND device_id = ? AND bucket_start_ms = ? AND model = ?`);
     let bucketsStored = 0;
-    for (const bucket of report.buckets) {
+    for (const bucket of report.collection?.usage === "partial" ? [] : report.buckets) {
       if (!isTrackedSharedPool(bucket.modelPool)) continue;
       if (bucket.bucketStartMs < minBucketMs || bucket.bucketStartMs > maxBucketMs) continue;
       const canonicalUsd = computeCanonicalBucketCostUsd(bucket);
+      let modelPool = bucket.modelPool;
+      if (/argon/i.test(bucket.model)) {
+        const identity = [poolId, userId, report.deviceId, bucket.bucketStartMs, bucket.model];
+        const prior = priorArgon.get(...identity);
+        if (prior?.model_pool === "argon") modelPool = "argon";
+        else if (prior && modelPool === "argon" && String(prior.updated_at) <= sampledAtIso &&
+          bucket.requests >= Number(prior.requests)) moveArgon.run(...identity);
+        else if (prior && modelPool === "argon") continue;
+      }
       const result = upsertBucket.run(
         poolId,
         userId,
         report.deviceId,
         bucket.bucketStartMs,
-        bucket.modelPool,
+        modelPool,
         bucket.model,
         bucket.requests,
         bucket.inputTokens,
@@ -424,23 +465,25 @@ export function recordSharedQuotaReport(
       if (result.changes) bucketsStored++;
     }
 
-    let quotaUpdated = 0;
+    const quotaResults: WindowResult[] = [];
     for (const snap of report.quota) {
       if (!isTrackedSharedPool(snap.modelPool)) continue;
-      if (upsertQuotaCycleSnapshot(db, poolId, userId, report.deviceId, snap, sampledAtIso, sampledAtMs)) {
-        quotaUpdated++;
-      }
+      const status = upsertQuotaCycleSnapshot(db, poolId, userId, report.deviceId, snap, sampledAtMs, now);
+      quotaResults.push({ modelPool: snap.modelPool, windowKind: snap.windowKind, status });
     }
+    const quotaUpdated = quotaResults.filter(q => q.status === "active").length;
 
     db.prepare(`
       UPDATE shared_quota_members
       SET last_synced_at = CASE WHEN last_synced_at IS NULL OR last_synced_at < ? THEN ? ELSE last_synced_at END,
-          last_device_id = CASE WHEN last_synced_at IS NULL OR last_synced_at <= ? THEN ? ELSE last_device_id END
+           last_device_id = CASE WHEN last_synced_at IS NULL OR last_synced_at <= ? THEN ? ELSE last_device_id END,
+           last_collection = CASE WHEN last_synced_at IS NULL OR last_synced_at <= ? THEN ? ELSE last_collection END
       WHERE pool_id = ? AND user_id = ?
-    `).run(sampledAtIso, sampledAtIso, sampledAtIso, report.deviceId, poolId, userId);
+    `).run(sampledAtIso, sampledAtIso, sampledAtIso, report.deviceId, sampledAtIso,
+      report.collection ? JSON.stringify(report.collection) : null, poolId, userId);
 
     db.exec("COMMIT");
-    return { status: "stored", poolId, userId, bucketsStored, quotaUpdated };
+    return { status: "stored", poolId, userId, bucketsStored, quotaUpdated, quotaResults };
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
@@ -458,7 +501,7 @@ function buildModelPoolView(
   const byWindow = (kind: WindowKind) =>
     cycles
       .filter((item) => item.modelPool === modelPool && item.windowKind === kind)
-      .sort((a, b) => b.resetAtMs - a.resetAtMs || b.sampledAtMs - a.sampledAtMs || b.id - a.id);
+      .sort((a, b) => b.sampledAtMs - a.sampledAtMs || b.id - a.id);
 
   const buildActiveAndHistory = (kind: WindowKind, historyLimit: number): { active: CycleAttribution; archived: CycleAttribution[] } => {
     const list = byWindow(kind);
@@ -510,7 +553,7 @@ function readPools(userId: number, nowMs: number, view: "summary" | "detail"): S
   const db = getIdentityDb();
   const poolRows = db.prepare(`
     SELECT p.id, p.name, p.provider, p.currency, p.cny_rate, p.created_at,
-           m.role, m.token_hash, m.token_expires_at, m.last_synced_at
+           m.role, m.token_hash, m.token_expires_at, m.last_synced_at, m.last_collection
     FROM shared_quota_pools p
     JOIN shared_quota_members m ON m.pool_id = p.id
     WHERE m.user_id = ? AND p.archived_at IS NULL
@@ -565,9 +608,10 @@ function readPools(userId: number, nowMs: number, view: "summary" | "detail"): S
 
     const cycleRows = db.prepare(`
       SELECT id, pool_id, model_pool, window_kind, cycle_start_ms, reset_at_ms,
-             remaining_pct, used_pct, source_user_id, source_device_id, sampled_at, sampled_at_ms
+             remaining_pct, used_pct, source_user_id, source_device_id, sampled_at, sampled_at_ms,
+             observation_source, reset_estimated
       FROM shared_quota_cycles
-      WHERE pool_id = ? AND ${modelFilter} AND reset_at_ms > ?
+      WHERE pool_id = ? AND ${modelFilter} AND superseded = 0 AND reset_at_ms > ?
       ORDER BY reset_at_ms DESC, sampled_at_ms DESC, id DESC
       LIMIT 200
     `).all(poolId, summary ? nowMs : 0);
@@ -585,6 +629,8 @@ function readPools(userId: number, nowMs: number, view: "summary" | "detail"): S
       sourceDeviceId: row.source_device_id == null ? null : String(row.source_device_id),
       sampledAt: String(row.sampled_at),
       sampledAtMs: Number(row.sampled_at_ms),
+      source: String(row.observation_source) as QuotaSource,
+      resetEstimated: Boolean(row.reset_estimated),
     }));
 
     const bucketRows = db.prepare(`
@@ -627,6 +673,7 @@ function readPools(userId: number, nowMs: number, view: "summary" | "detail"): S
       members,
       myToken: {
         active: tokenActive,
+        collection: poolRow.last_collection ? collectionSchema.safeParse(JSON.parse(String(poolRow.last_collection))).data : undefined,
         expiresAt: expiresAtMs !== null ? new Date(expiresAtMs).toISOString() : null,
         lastSyncedAt: poolRow.last_synced_at ? String(poolRow.last_synced_at) : null,
         devices: myDevices,
@@ -670,6 +717,8 @@ export function readHomeSharedQuotas(userId: number, nowMs = Date.now()): HomeSh
         usedPercent: cycle.usedPercent,
         resetAt: cycle.resetAt,
         sampledAt: cycle.sampledAt,
+        source: cycle.source,
+        resetEstimated: cycle.resetEstimated,
         mySharePercent: mine?.sharePercent ?? null,
         myAttributedQuotaPercent: mine?.attributedQuotaPercent ?? null,
         myCostUsd: mine?.costUsd ?? 0,
@@ -689,6 +738,7 @@ export function readHomeSharedQuotas(userId: number, nowMs = Date.now()): HomeSh
       memberCount: pool.members.length,
       lastSyncedAt: pool.myToken.lastSyncedAt,
       tokenActive: pool.myToken.active,
+      collection: pool.myToken.collection,
       myWeeklyRequests: primary?.activeWeekly?.members.find((m) => m.userId === userId)?.requests ?? 0,
       cnyRate: pool.cnyRate,
       modelPool: primary?.modelPool ?? "gemini",
