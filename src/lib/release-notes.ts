@@ -8,6 +8,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 32,
+    version: "0.1.32",
+    publishedAt: "2026-12-16T10:56:19+08:00",
+    title: "agy-cost 1.4.0 可直接查询 Gemini 剩余额度",
+    changes: [
+      { title: "无需安装 PowerTools", description: "在「账户与用量 → Gemini 额度」下载新版 agy-cost。使用 agy CLI 1.5.22 或更高版本登录同一套餐，选择 CLI 或双端同步，即可直接查询官方额度。" },
+      { title: "分开查看上报和采集时间", description: "首页和额度详情会显示每个窗口的数据来源与采集时间。官方只返回周额度时，5 小时窗口会提示「官方未返回该窗口」，用量照常同步。" },
+      { title: "保护已校准的额度和用量", description: "旧快照不会覆盖更新的读数或手动校准。遇到本机对话库读取不完整时，网站保留已有统计，标明用量待补传，待数据补齐后再估算整轮额度。" },
+    ],
+  },
+  {
     id: 31,
     version: "0.1.31",
     publishedAt: "2026-12-13T12:00:23+08:00",
