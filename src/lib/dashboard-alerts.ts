@@ -58,6 +58,7 @@ function poolAlert(pool: HomeSharedQuotaSummary, now: number): DashboardAlert | 
   const updates: string[] = [];
   const low: string[] = [];
   if (pending) updates.push(quotaSyncLabel(lastSyncedAt, tokenActive, now));
+  else if (pool.collection?.usage === "partial") updates.push("本机用量读取不完整，等待补传");
   for (const [label, window] of [["5 小时", pool.active5h], ["周", pool.activeWeekly]] as const) {
     if (!window || Date.parse(window.resetAt) <= now) {
       const state = pool.collection?.[label === "周" ? "weekly" : "5h"];

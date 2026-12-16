@@ -133,6 +133,10 @@ describe("shared quota pricing & attribution", () => {
     expect(getIdentityDb().prepare("SELECT model_pool, requests FROM shared_quota_buckets WHERE pool_id = ?").all(poolId))
       .toEqual([{ model_pool: "argon", requests: 2 }]);
     expect(readHomeSharedQuotas(owner)[0].collection?.usage).toBe("partial");
+    const argon = () => readSharedQuotaPoolsForUser(owner)[0].modelPools.find(p => p.modelPool === "argon")?.activeWeekly;
+    expect(argon()).toMatchObject({ totalRequests: 2, isComplete: false, members: [{ syncStatus: "partial" }] });
+    send(1000, "argon", 3);
+    expect(argon()).toMatchObject({ totalRequests: 3, isComplete: true, members: [{ syncStatus: "synced" }] });
   });
 
   it("keeps usage without snapshots, includes the weekly edge, and ages each quota separately", async () => {

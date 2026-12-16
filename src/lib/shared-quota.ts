@@ -249,11 +249,12 @@ export interface PoolMemberMeta {
   label: string;
   role: "owner" | "member";
   lastSyncedAt: string | null;
+  usageIncomplete?: boolean;
   lastDeviceId: string | null;
   devicesCount: number;
 }
 
-export type MemberSyncStatus = "synced" | "stale" | "never";
+export type MemberSyncStatus = "synced" | "stale" | "never" | "partial";
 
 export interface MemberCycleShare {
   userId: number;
@@ -362,14 +363,17 @@ export function quotaSnapshotStale(reportedAt: string | null, nowMs: number) {
   return Boolean(reportedAt && nowMs - Date.parse(reportedAt) >= 2 * 60 * 60_000);
 }
 
-export function quotaSyncLabel(lastSyncedAt: string | null, tokenActive: boolean, nowMs: number) {
+export function quotaSyncLabel(lastSyncedAt: string | null, tokenActive: boolean, nowMs: number, collection?: CollectionStatus) {
   if (!tokenActive) return lastSyncedAt ? "上传密钥已失效" : "待配对";
   if (!lastSyncedAt) return "等待首次上报";
-  return nowMs - Date.parse(lastSyncedAt) > STALE_MEMBER_MS ? "超过 30 分钟未上报" : "客户端上报正常";
+  if (nowMs - Date.parse(lastSyncedAt) > STALE_MEMBER_MS) return "超过 30 分钟未上报";
+  if (collection?.usage === "partial") return "用量待补传";
+  if (collection?.usage === "empty" && collection["5h"] !== "observed" && collection.weekly !== "observed") return "设备已连接，暂无用量和 Gemini 额度";
+  return "客户端上报正常";
 }
 
 export function evaluateMemberSyncStatus(
-  member: Pick<PoolMemberMeta, "lastSyncedAt">,
+  member: Pick<PoolMemberMeta, "lastSyncedAt" | "usageIncomplete">,
   options: { isActive: boolean; nowMs: number; cycleResetAtMs: number | null; cycleSampledAtMs: number | null },
 ): MemberSyncStatus {
   if (!member.lastSyncedAt) return "never";
@@ -377,6 +381,7 @@ export function evaluateMemberSyncStatus(
   if (!Number.isFinite(syncedMs)) return "never";
   if (options.isActive) {
     if (options.nowMs - syncedMs > STALE_MEMBER_MS) return "stale";
+    if (member.usageIncomplete) return "partial";
     if (options.cycleSampledAtMs !== null && syncedMs + QUOTA_SYNC_LAG_GRACE_MS < options.cycleSampledAtMs) {
       return "stale";
     }

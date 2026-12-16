@@ -84,7 +84,7 @@ export function SharedQuotaCard({ pool, weeklyResetNow: now }: { pool: HomeShare
         : !pool.activeWeekly && pool.myWeeklyRequests > 0 && <p className="resource-sub">用量已同步 · 近 7 天 {pool.myWeeklyRequests.toLocaleString("zh-CN")} 次请求</p>}
       <div className="resource-footer">
         <span className="resource-status">
-          {quotaSyncLabel(pool.lastSyncedAt, pool.tokenActive, now)}{pool.lastSyncedAt && ` · ${formatQuotaTime(pool.lastSyncedAt)}`}
+          {quotaSyncLabel(pool.lastSyncedAt, pool.tokenActive, now, pool.collection)}{pool.lastSyncedAt && ` · ${formatQuotaTime(pool.lastSyncedAt)}`}
         </span>
         {incomplete && <span className="resource-status stale">含未同步成员 · 待校准</span>}
       </div>

@@ -569,7 +569,8 @@ function readPools(userId: number, nowMs: number, view: "summary" | "detail"): S
   return poolRows.map((poolRow) => {
     const poolId = Number(poolRow.id);
     const memberRows = db.prepare(`
-      SELECT m.user_id, m.role, m.last_synced_at, m.last_device_id, u.team_alias
+      SELECT m.user_id, m.role, m.last_synced_at, m.last_device_id, u.team_alias,
+             json_extract(m.last_collection, '$.usage') = 'partial' AS usage_incomplete
       FROM shared_quota_members m
       JOIN users u ON u.id = m.user_id
       WHERE m.pool_id = ?
@@ -601,6 +602,7 @@ function readPools(userId: number, nowMs: number, view: "summary" | "detail"): S
         label: memberLabel(uid, row.team_alias as string | null),
         role: String(row.role) as "owner" | "member",
         lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : null,
+        usageIncomplete: Boolean(row.usage_incomplete),
         lastDeviceId: row.last_device_id ? String(row.last_device_id) : null,
         devicesCount: deviceCountByUser.get(uid) ?? 0,
       };

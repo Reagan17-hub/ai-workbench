@@ -204,12 +204,14 @@ function CycleCard({
           {isSolo ? (
             <>
               <strong>待同步：</strong>
-              本机客户端近期尚未上报，在电脑运行同步脚本或保持定时任务开启后将自动更新。
+              {cycle.members.some(member => member.syncStatus === "partial")
+                ? "本机用量读取不完整。请检查本地对话库，下一次完整上报后将自动重算。"
+                : "本机客户端近期尚未上报，在电脑运行同步脚本或保持定时任务开启后将自动更新。"}
             </>
           ) : (
             <>
               <strong>待校准：</strong>
-              {cycle.pendingMembers.join("、")} 近期未同步，当前占比仅反映已同步成员；对方补传后将自动重算。
+              {cycle.pendingMembers.join("、")} 的用量待补齐，当前占比仅反映已上报数据，补传后将自动重算。
             </>
           )}
         </div>
@@ -223,12 +225,12 @@ function CycleCard({
             const swatchClass = SEGMENT_CLASSES[index % SEGMENT_CLASSES.length];
             const syncClass = member.syncStatus === "synced"
               ? styles.syncOk
-              : member.syncStatus === "stale"
+              : member.syncStatus === "stale" || member.syncStatus === "partial"
                 ? styles.syncWarn
                 : styles.syncMuted;
             const syncLabel = member.syncStatus === "synced"
               ? `已同步 · ${fmtRelativeSync(member.lastSyncedAt, nowMs)}`
-              : member.syncStatus === "stale"
+              : member.syncStatus === "partial" ? "用量待补传" : member.syncStatus === "stale"
                 ? `待同步 · ${fmtRelativeSync(member.lastSyncedAt, nowMs)}`
                 : "尚未上报";
 
@@ -600,7 +602,7 @@ function SharedQuotaPageInner() {
           </div>
 
           <div className={styles.syncSummary}>
-            <strong>{quotaSyncLabel(activePool.myToken.lastSyncedAt, activePool.myToken.active, nowMs)}</strong>
+            <strong>{quotaSyncLabel(activePool.myToken.lastSyncedAt, activePool.myToken.active, nowMs, activePool.myToken.collection)}</strong>
             {activePool.myToken.lastSyncedAt && <span>我的设备最近上报 · {formatQuotaTime(activePool.myToken.lastSyncedAt)}（北京时间）</span>}
             {activePool.myToken.collection && <span>{usageSyncLabel(activePool.myToken.collection)}</span>}
             {activePool.myToken.collection?.cli === "failed" && <span>官方 CLI 查询失败，请检查 agy 登录状态和网络。</span>}
