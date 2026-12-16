@@ -159,7 +159,9 @@ export default function UsageAnalyticsPage() {
           days={data.days} metric={metric} currency={currency} costMetricLabel={metricLabels.actualCost} isEstimatedCost={isLocalSynced} selected={selected} clear={() => setSelection(null)} />
       </div>
     </>}
-    <p className="analytics-note">数据来源：Sub2API · 自然周从周一开始 · 不含 GLM Coding Plan 额度快照</p>
+    <p className="analytics-note">{isCodexSource
+      ? "Codex 用量按北京时间自然日汇总，每周从周一开始。官方周额度按重置时间计算，两者的起止时间可能不同。"
+      : "数据来源：Sub2API · 自然周从周一开始 · 不含 GLM Coding Plan 额度快照"}</p>
     {message && <button className="toast" role="status" onClick={() => setMessage("")}>{message}</button>}
   </ClientPage>;
 }

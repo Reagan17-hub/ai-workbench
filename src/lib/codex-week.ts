@@ -2,10 +2,12 @@ import { quotaIsStale, type QuotaReport } from "./codex-connector";
 
 export const linuxArchive = "codex-cost-0.1.2-linux-x86_64.tar.gz";
 export const linuxSha256 = "2f0af47b3c6a70c592ef043f9329942fab29dc076b611ec885184e28fe883e7c";
-const plans = { free: "Free", go: "Go", plus: "Plus", pro: "Pro", prolite: "Pro Lite", promax: "Pro Max" };
+const plans = { free: "Free", go: "Go", plus: "Plus", pro: "Pro", prolite: "Pro100", promax: "Pro Max" };
 
-export function planLabel(plan: QuotaReport["quota"]["plan"]) {
-  return plan ? plans[plan] : "Codex";
+export function planLabel(plan: string | null | undefined) {
+  if (!plan) return "Codex";
+  const key = plan.toLowerCase();
+  return Object.hasOwn(plans, key) ? plans[key as keyof typeof plans] : plan;
 }
 
 export function quotaWindows(report: QuotaReport) {

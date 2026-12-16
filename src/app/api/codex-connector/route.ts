@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { readUserCodexAnalyticsDays } from "@/db/codex-usage";
+import { todayInTimezone } from "@/lib/time";
+import { ANALYTICS_TIMEZONE, shiftUsageDate } from "@/lib/usage-analytics";
 import { issueCodexConnector, readCodexConnectors, revokeCodexConnector, sessionUser } from "@/db/identity";
 import { checkAuthOrigin, requestToken, withWorkspace } from "@/lib/auth";
 import { readAuthBody } from "@/lib/auth-body";
@@ -7,10 +10,16 @@ import { workspaceId } from "@/lib/workspace";
 
 const command = z.strictObject({ action: z.enum(["issue", "revoke"]), mode: connectorMode });
 
-export const GET = withWorkspace(() => Response.json({
-  enabled: codexConnectorEnabled(),
-  connectors: readCodexConnectors(workspaceId()),
-}));
+export const GET = withWorkspace(() => {
+  const userId = workspaceId();
+  const today = todayInTimezone(ANALYTICS_TIMEZONE);
+  return Response.json({
+    enabled: codexConnectorEnabled(),
+    connectors: readCodexConnectors(userId),
+    today,
+    days: readUserCodexAnalyticsDays(userId, shiftUsageDate(today, -7), today),
+  });
+});
 
 export const POST = withWorkspace(async (request) => {
   try { checkAuthOrigin(request); } catch { return Response.json({ error: "请在 HTTPS 或本机测试地址操作" }, { status: 403 }); }
