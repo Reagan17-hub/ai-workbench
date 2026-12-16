@@ -22,7 +22,7 @@ const render = (report: QuotaReport) => renderToStaticMarkup(createElement(Codex
 it("shows the main weekly window by duration and never invents a short window", () => {
   const report = quotaReportSchema.parse(fixture());
   const detail = render(report);
-  expect(detail).toContain("Pro Lite");
+  expect(detail).toContain("Pro100");
   expect(detail).toContain("98%");
   expect(detail).toContain("早期粗估");
   expect(detail).not.toContain("5 小时额度");

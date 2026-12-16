@@ -4,6 +4,8 @@ import { useState, useSyncExternalStore } from "react";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { WindowsSilentFixBanner } from "@/components/WindowsSilentFixBanner";
 import { apiRequest, useApi } from "@/components/ClientPage";
+import { CodexModelUsage } from "@/components/CodexModelUsage";
+import type { AnalyticsDay } from "@/lib/usage-analytics";
 import { CodexQuota, formatQuotaTime } from "@/components/CodexQuota";
 import { linuxArchive, linuxSha256 } from "@/lib/codex-week";
 import styles from "./page.module.css";
@@ -21,7 +23,9 @@ function workbenchOrigin(value: string) {
 }
 
 export default function CodexConnectorPage() {
-  const state = useApi<{ enabled: boolean; connectors: ConnectorState[] }>(endpoint, { enabled: false, connectors: [] });
+  const state = useApi<{ enabled: boolean; connectors: ConnectorState[]; today: string; days: AnalyticsDay[] }>(
+    endpoint, { enabled: false, connectors: [], today: "", days: [] },
+  );
   const [expanded, setExpanded] = useState<Partial<Record<ConnectorMode, boolean>>>({});
   const [issued, setIssued] = useState<{ mode: ConnectorMode; token: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,6 +160,9 @@ export default function CodexConnectorPage() {
           </div>
           {report ? <CodexQuota report={report} now={now} detail /> : (
             <p className={styles.wait}>{active ? "等待电脑首次上传，请检查本机同步状态。" : "连接本机 Codex 后，可查看周额度、重置倒计时和用量。"}</p>
+          )}
+          {mode === "local" && state.data.today && (report || state.data.days.length > 0) && (
+            <CodexModelUsage days={state.data.days} today={state.data.today} />
           )}
           <details className={styles.settings} open={expanded[mode] ?? (!active && !report)} onToggle={event => {
             const open = event.currentTarget.open;

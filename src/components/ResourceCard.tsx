@@ -4,6 +4,7 @@ import type { Account, AdapterName, CodexSnapshot, GlmCodingSnapshot } from "@/l
 import { Sub2ApiUsage } from "@/components/Sub2ApiUsage";
 import { WeeklyQuotaReset } from "@/components/WeeklyQuotaReset";
 import { amountMask, useAmountsHidden } from "@/components/HomePrivacy";
+import { planLabel } from "@/lib/codex-week";
 import { accountSample } from "@/lib/resources";
 
 export const adapterLabels: Record<AdapterName, string> = { sub2api: "Sub2API", glmcoding: "GLM Coding Plan", opencodego: "OpenCode Go", newapi: "New API", oneapi: "One API", manual: "手动", codex: "ChatGPT · Codex", deepseek: "DeepSeek 官方" };
@@ -108,7 +109,8 @@ export function ResourceCard({ account, onRefresh, refreshing = false, balanceOn
   const statusLabel = status === "error" ? "同步失败" : status === "stale" ? "数据不完整" : usage?.source === "manual" ? "手动录入" : usage?.source === "estimate" ? "估算" : syncStatus ? "更新于" : "等待同步";
   const sampledAt = sample && "sampledAt" in sample ? sample.sampledAt : usage?.updatedAt;
   const weeklyReset = weeklyResetNow === undefined ? undefined : { now: weeklyResetNow, sampledAt: status === "error" || syncStatus === "stale" ? null : sampledAt ?? null };
-  const tier = isCodex ? codex?.snapshot?.tier : isGlm ? glm?.snapshot?.tier : usage?.planTier;
+  const codexTier = codex?.snapshot?.tier;
+  const tier = isCodex ? codexTier && planLabel(codexTier) : isGlm ? glm?.snapshot?.tier : usage?.planTier;
   return <article id={`account-${account.id}`} className="resource-card" aria-label={account.name} data-ag-spotlight="">
     <div className="resource-top">
       <div><h3 className="resource-name">{account.name}</h3><div className="resource-sub">{adapterLabels[account.adapter]}{tier ? ` · ${tier}` : ""}</div></div>

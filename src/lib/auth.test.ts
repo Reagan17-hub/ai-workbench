@@ -765,3 +765,37 @@ it("isolates encrypted manual backups from other workspaces and scheduled retent
   const template = await configTemplate(request("/api/settings/template", { cookie: guest }));
   expect(await template.text()).toBe(readFileSync(".env.example", "utf8"));
 });
+
+it("shows only the signed-in member's Codex models from the last eight Beijing dates", async () => {
+  vi.stubEnv("AIW_CODEX_CONNECTOR_ENABLED", "true");
+  vi.setSystemTime(new Date("2026-12-15T16:10:00.000Z"));
+  await setLogin("owner", password);
+  await setLogin("guest", password);
+  const [owner, guest] = await Promise.all([cookieFor("owner"), cookieFor("guest")]);
+  const path = "/api/codex-connector";
+  const { token } = await (await manageConnector(request(path, {
+    method: "POST", cookie: owner, body: { action: "issue", mode: "local" },
+  }))).json();
+  const row = (date: string, model: string) => ({
+    date, model, requests: 2, inputTokens: 80, cachedInputTokens: 60, outputTokens: 20, reasoningOutputTokens: 0, totalTokens: 100,
+  });
+  const report: QuotaReport = {
+    version: 1, mode: "local", eventId: randomUUID(), sampledAt: new Date().toISOString(),
+    quota: { plan: "prolite", credits: null, limits: [] }, deviceId: "fixture-device",
+    usage: [row("2026-12-08", "outside"), row("2026-12-09", "first"), row("2026-12-16", "today")],
+  };
+  const uploaded = await postQuota(new Request(origin + reportPath, {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(report),
+  }));
+  expect(uploaded.status).toBe(201);
+  const read = async (cookie: string) => (await connectorState(request(path, { cookie }))).json();
+  const result = await read(owner);
+  expect(result.today).toBe("2026-12-16");
+  expect(result.days).toMatchObject([
+    { date: "2026-12-09", models: [{ model: "first" }] },
+    { date: "2026-12-16", models: [{ model: "today", requests: 2, tokens: 100, inputTokens: 20, cacheReadTokens: 60, outputTokens: 20 }] },
+  ]);
+  expect(JSON.stringify(result)).not.toContain("fixture-device");
+  expect((await read(guest)).days).toEqual([]);
+});
