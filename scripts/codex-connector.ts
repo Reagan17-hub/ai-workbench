@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -10,12 +10,17 @@ import { z } from "zod";
 import { readCodexAppServer } from "../src/lib/codex-app-server";
 import { connectorMode, quotaReportSchema, reportPath, reportTokenPattern, type ConnectorMode } from "../src/lib/codex-connector";
 import type { CodexSnapshot } from "../src/lib/types";
+import { localCodexUsage } from "./codex-local-usage";
 
 const settingsSchema = z.strictObject({
   origin: z.string(),
   token: z.string().regex(reportTokenPattern),
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   codexBin: z.string().refine(isAbsolute).nullable(),
+  usage: z.strictObject({
+    deviceId: z.uuidv4(),
+    home: z.string().refine(isAbsolute),
+  }).optional(),
 });
 type Settings = z.infer<typeof settingsSchema>;
 
@@ -66,13 +71,16 @@ async function readLocalQuota(directory: string, settings: Settings) {
   for (const [key, value] of Object.entries(process.env)) {
     if (/^(path|home|userprofile|appdata|localappdata|systemroot|windir|temp|tmp|tmpdir|lang|lc_all|codex_home|xdg_(config|data|cache|state|runtime)_home|xdg_runtime_dir|dbus_session_bus_address|https?_proxy|all_proxy|no_proxy|ssl_cert_(file|dir)|codex_ca_certificate)$/i.test(key)) env[key] = value;
   }
+  if (settings.usage) env.CODEX_HOME = settings.usage.home;
   const sample = await readCodexAppServer({
     executable: settings.codexBin ?? "codex",
     args: ["app-server", "--listen", "stdio://"],
     cwd: directory,
     env,
-  }, { key: settings.token, expected: settings.fingerprint ?? undefined });
-  if (sample.quota.tier?.toLowerCase() !== "plus") throw new Error("当前试点需要官方 Codex 使用个人 ChatGPT Plus 登录");
+  }, { key: settings.token, expected: settings.fingerprint ?? undefined, bindWorkspace: !!settings.usage });
+  if (!["free", "go", "plus", "pro", "prolite", "promax"].includes(sample.quota.tier?.toLowerCase() ?? "")) {
+    throw new Error("当前同步仅支持个人 ChatGPT 套餐");
+  }
   return sample;
 }
 
@@ -87,23 +95,63 @@ function fixture(sampledAt: number): CodexSnapshot {
   };
 }
 
-async function sync(mode: ConnectorMode) {
-  const settings = await readSettings(mode);
-  const quota = mode === "mock" ? fixture(Date.now()) : (await readLocalQuota(dirname(settingsPath(mode)), settings)).quota;
-  const sampledAt = new Date().toISOString();
+function codexHome() {
+  const home = process.env.CODEX_HOME || join(homedir(), ".codex");
+  if (!isAbsolute(home)) throw new Error("CODEX_HOME 须为绝对路径");
+  return home;
+}
+
+async function localSample(directory: string, settings: Settings) {
+  const { quota, matchesCreator, fingerprint } = await readLocalQuota(directory, settings);
+  const now = Date.now();
+  const { usage } = settings;
+  if (!usage) return { quota, now, fingerprint };
+  if (!matchesCreator) throw new Error("无法确认本机 Codex 用量归属");
+  const rows = await localCodexUsage(usage.home, matchesCreator, now)
+    .catch(() => { throw new Error("本机用量读取不完整，已取消本次上报，请稍后重试"); });
+  return { quota, now, fingerprint, rows };
+}
+
+async function preview() {
+  const { quota, rows } = await localSample(homedir(), {
+    origin: "", token: randomUUID(), fingerprint: null, codexBin: null,
+    usage: { deviceId: randomUUID(), home: codexHome() },
+  });
+  const windows = quota.limits.map(({ id, primary, secondary }) => ({ id, primary, secondary }));
+  console.log(JSON.stringify({ plan: quota.tier, windows, credits: quota.credits, usage: rows }, null, 2));
+}
+
+async function sync(mode: ConnectorMode, background = false, pairing?: Settings) {
+  const settings = pairing ?? await readSettings(mode);
+  const file = settingsPath(mode);
+  const sample = mode === "mock" ? { quota: fixture(Date.now()), now: Date.now(), rows: undefined, fingerprint: null }
+    : await localSample(dirname(file), settings);
+  const { quota, now, rows } = sample;
+  if (pairing) pairing.fingerprint = sample.fingerprint;
+  const sampledAt = new Date(now).toISOString();
   const report = quotaReportSchema.safeParse({
     version: 1,
     mode,
     eventId: randomUUID(),
     sampledAt,
     quota: {
-      plan: "plus",
+      // The deployed v1 schema accepts only "plus" or null.
+      plan: quota.tier?.toLowerCase() === "plus" ? "plus" : null,
       limits: quota.limits.filter(({ id }) => /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id)).slice(0, 16)
         .map(({ id, primary, secondary }) => ({ id, primary, secondary })),
       credits: quota.credits,
     },
+    ...(rows?.length ? { deviceId: settings.usage?.deviceId, usage: rows } : {}),
   });
-  if (!report.success) throw new Error("官方额度与快照协议不兼容");
+  if (!report.success) throw new Error("官方额度或用量与快照协议不兼容");
+  const receipt = file + ".receipt";
+  const digest = createHash("sha256").update(JSON.stringify([settings.fingerprint, report.data.quota, rows])).digest("hex");
+  if (background && !pairing) {
+    const last = await readFile(receipt, "utf8").catch(() => "");
+    const [hash, timestamp] = last.split(" ");
+    const age = now - Number(timestamp);
+    if (hash === digest && age >= 0 && age < 3600_000) return { status: "unchanged", sampledAt };
+  }
   const response = await fetch(new URL(reportPath, settings.origin), {
     method: "POST",
     headers: { authorization: `Bearer ${settings.token}`, "content-type": "application/json" },
@@ -117,19 +165,34 @@ async function sync(mode: ConnectorMode) {
   if (response.status === 401) throw new Error("Workbench 上报授权已失效、被撤销或模式不匹配，请重新配对");
   if (response.status === 404) throw new Error("Workbench 接收端未启用或地址有误");
   if (response.status !== 200 && response.status !== 201) throw new Error(`Workbench 拒收额度快照（HTTP ${response.status}）`);
+  if (background && response.status === 201) {
+    await writeFile(receipt, digest + " " + now, { mode: 0o600 });
+  }
   return { status: response.status === 201 ? "stored" : "ignored", sampledAt };
 }
 
-async function setup(mode: ConnectorMode, origin: string, codexBin?: string) {
+async function setup(mode: ConnectorMode, origin: string, codexBin?: string, upload?: "quota" | "usage") {
   if (codexBin && (mode === "mock" || !isAbsolute(codexBin))) throw new Error("本机 Codex CLI 路径须为绝对路径");
   const settings: Settings = { origin: targetOrigin(origin), token: await promptToken(), fingerprint: null, codexBin: codexBin ?? null };
   const file = settingsPath(mode);
   const directory = dirname(file);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   if (mode === "local") {
-    const { fingerprint } = await readLocalQuota(directory, settings);
-    if (!fingerprint) throw new Error("无法绑定本机 Codex 账户");
-    settings.fingerprint = fingerprint;
+    if (upload === "usage") {
+      const deviceFile = join(directory, "device-id");
+      await writeFile(deviceFile, randomUUID(), { mode: 0o600, flag: "wx" }).catch((error) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+      const deviceId = z.uuidv4().parse(await readFile(deviceFile, "utf8"));
+      settings.usage = { deviceId, home: codexHome() };
+    }
+    if (upload) {
+      // Validate the entire pairing before replacing a working configuration.
+      console.log(JSON.stringify(await sync(mode, true, settings)));
+    } else {
+      settings.fingerprint = (await readLocalQuota(directory, settings)).fingerprint;
+    }
+    if (!settings.fingerprint) throw new Error("无法绑定本机 Codex 账户");
   }
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
@@ -138,14 +201,14 @@ async function setup(mode: ConnectorMode, origin: string, codexBin?: string) {
   } finally {
     await rm(temporary, { force: true });
   }
-  console.log("配对配置已保存。运行 sync 可验证上报。");
+  console.log(upload ? "配对配置已保存。" : "配对配置已保存。运行 sync 可验证上报。");
 }
 
 async function serve(mode: ConnectorMode) {
   const server = new McpServer({ name: "ai-workbench-codex-quota", version: "0.1.0" });
   let running = false;
   server.registerTool("sync_codex_quota", {
-    description: "读取配对的 Codex 额度并上报到 Workbench。仅返回上报状态和采样时间。",
+    description: "上报配对的 Codex 额度。已启用用量同步时一并上报每日模型汇总。仅返回上报状态和采样时间。",
     inputSchema: z.strictObject({}),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   }, async () => {
@@ -165,13 +228,16 @@ async function serve(mode: ConnectorMode) {
 try {
   const [command, modeArg, origin, codexBin, ...extra] = process.argv.slice(2);
   const mode = connectorMode.safeParse(modeArg);
-  if (!mode.success || extra.length || (command === "setup" ? !origin : origin !== undefined)) {
-    throw new Error("用法：setup <mock|local> <Workbench 根地址> [Codex CLI 绝对路径]、sync <mock|local> 或 mcp <mock|local>");
-  }
-  if (command === "setup") await setup(mode.data, origin, codexBin);
+  if (command === "preview" && process.argv.length === 3) await preview();
+  else if ((command === "setup-usage" || command === "setup-quota") && modeArg === "local" && origin && !extra.length) {
+    await setup("local", origin, codexBin, command === "setup-usage" ? "usage" : "quota");
+  } else if (!mode.success || extra.length || (command === "setup" ? !origin : origin !== undefined)) {
+    throw new Error("用法：preview、setup[-usage|-quota] <模式> <Workbench 根地址> [Codex CLI 绝对路径]、sync <模式> 或 mcp <模式>");
+  } else if (command === "setup") await setup(mode.data, origin, codexBin);
   else if (command === "sync") console.log(JSON.stringify(await sync(mode.data)));
+  else if (command === "background" && mode.data === "local") console.log(JSON.stringify(await sync(mode.data, true)));
   else if (command === "mcp") await serve(mode.data);
-  else throw new Error("未知命令，请使用 setup、sync 或 mcp");
+  else throw new Error("未知命令，请使用 preview、setup、setup-usage、setup-quota、sync 或 mcp");
 } catch (error) {
   console.error(error instanceof Error ? error.message : "操作失败");
   process.exitCode = 1;

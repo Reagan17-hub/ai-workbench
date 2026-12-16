@@ -1,0 +1,68 @@
+.dashboard {
+  display: grid;
+  grid-template-columns: 1fr 1.08fr;
+  gap: 24px;
+  margin-top: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.window, .capacity {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+.dashboard h3, .reset span, .actual, .total, .overview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dashboard h3 { font-size: 16px; }
+.dashboard h3 span {
+  padding: 2px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--cyan);
+}
+.overview { gap: clamp(14px, 2vw, 30px); }
+.ring {
+  width: clamp(116px, 11vw, 148px);
+  aspect-ratio: 1;
+  padding: 11px;
+  border-radius: 50%;
+}
+.ring div {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 100%;
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 13px;
+}
+.ring strong { font-size: clamp(21px, 2.1vw, 30px); line-height: 1.25; letter-spacing: -0.04em; }
+.reset { display: grid; gap: 4px; flex: 1 1 150px; }
+.reset strong { font-size: 20px; }
+.reset span { font-size: 14px; font-weight: 600; }
+.dashboard p, .actual span, .total span { color: var(--muted); font-size: 14px; }
+.pace b, .total strong { color: var(--cyan); }
+.capacity { padding-left: 24px; border-left: 1px solid var(--line); }
+.total { align-items: baseline; }
+.total strong { font-size: clamp(26px, 3vw, 38px); line-height: 1.15; }
+.total span { margin-left: 6px; }
+.actual { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; }
+.reason { padding: 12px; border-radius: var(--radius-md); background: var(--panel-soft); }
+@media (max-width: 880px) {
+  .dashboard { grid-template-columns: 1fr; gap: 18px; }
+  .capacity { border: 0; border-top: 1px solid var(--line); padding: 18px 0 0; gap: 10px; }
+  .window { gap: 12px; }
+}
+@media (max-width: 420px) {
+  .ring { width: 102px; padding: 8px; }
+  .overview { gap: 12px; }
+  .reset { flex-basis: 125px; }
+  .reset p { font-size: 12px; text-wrap: balance; }
+  .total span { margin: 0; }
+}

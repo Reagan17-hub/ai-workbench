@@ -2,7 +2,48 @@
 
 成员继续使用 Codex 桌面端。桌面的本地项目定时任务通过 `$aiw-codex-quota` 调用本机 MCP。本机程序查询额度并直接上报到 Workbench。任务记录只收到上报状态和采样时间。
 
-Workbench 的「账户与用量 → Codex 本机同步」展示个人 Codex 快照。每位成员保留一份最新快照和一个有效期为 30 天的上传密钥。换发会使旧密钥失效，撤销保留上次快照。快照仅本人可见。窗口过了重置时间或快照超过 24 小时后，当前可用量显示「未知」。模拟模式仅在隔离实例显式启用 `AIW_CODEX_CONNECTOR_ALLOW_MOCK=true` 后可用。
+Workbench 的「账户与用量 → Codex 额度」展示个人 Codex 快照。每位成员保留一份最新快照和一个有效期为 30 天的上传密钥。换发会使旧密钥失效，撤销保留上次快照。快照仅本人可见。窗口过了重置时间或快照超过 24 小时后，当前可用量显示「未知」。模拟模式仅在隔离实例显式启用 `AIW_CODEX_CONNECTOR_ALLOW_MOCK=true` 后可用。
+
+## Linux
+
+### Arch Linux x86_64 插件
+
+在「Codex 额度 → 本机同步设置 → Linux」下载 codex-cost 0.1.2。在下载目录运行网页给出的校验和安装命令。首次配对前先登录官方 Codex CLI，复制网页上的配对命令并在终端隐藏提示中输入上传密钥。首次同步成功后执行 `codex-cost enable`。已配对的插件直接升级即可。由下方脚本迁移时先暂停旧定时器并保留设备编号。
+
+插件按官方主周窗口的重置时间往前取 7 天，在本机用响应时间筛选并去重。网站接收套餐名和本周期汇总，只用每日模型汇总计入团队排行。用量分析的自然周从周一开始，可能跨越两个额度周期。
+
+页面将本机周期用量除以已用比例，粗估相同用法下整周可用的 Token 和响应数。仅当已用达到 2%、至少有 10 次有效响应且窗口匹配时估算。低于 10% 会提示波动较大。Token 含缓存输入，模型、缓存比例、其他设备和日志缺失都会影响结果。快照失效、重置或额度耗尽后停止估算。旧客户端只显示已上报的窗口。
+
+### 仓库脚本
+
+在仓库根目录使用 Node.js 22.19 及以上版本和项目锁定的依赖。先运行以下命令检查当前登录账号的实际额度和用量。预览通过本机官方 [Codex App Server](https://learn.chatgpt.com/docs/app-server#auth-endpoints) 查询额度，不需要网站密钥，不向 Workbench 上传，也不会调用模型。
+
+```bash
+npm run codex-connector -- preview
+```
+
+- 按北京时间统计今天和前 7 个自然日。只统计 `CODEX_HOME`（默认 `~/.codex`）下 `sessions` 和 `archived_sessions` 中，归属当前用户和工作区的 OpenAI 会话。已在 Codex CLI 0.177.4 验证。仅有旧版 `token_count` 或缺少归属信息的日志会跳过。
+- 每条有用量的 `token_usage_record` 按响应 ID 去重，工具调用期间的多次模型响应会分别计数。缓存输入和推理输出属于输入与输出的子集。上传随机设备编号及每日每个模型的请求数与 Token 汇总。同一设备、日期、模型的上报会覆盖旧值，重试不会累加。不要把同一份日志复制到多台设备重复上报。
+- 额度和积分仅本人可见。用量进入个人分析，请求数和 Token 总量计入团队排行。上报内容不含对话、路径、响应 ID、邮箱、Codex 用户标识或登录凭据。此脚本只上报 Plus 名称，其他支持的个人套餐（例如 `prolite`）显示为 Codex 或未知，额度窗口按官方实际返回展示。
+
+### 脚本配对与管理
+
+下面的安装命令会立即向指定网站上传一次，并启用当前 Linux 用户的定时器。将地址换成已启用接收端的实例。先在该实例的「账户与用量 → Codex 额度」生成个人上传密钥，在终端隐藏输入提示中粘贴。密钥有效期 30 天，重新生成会使原密钥失效。
+
+```bash
+./scripts/codex-sync-linux.sh setup-usage http://127.0.0.1:3119
+```
+
+只需要额度时把 `setup-usage` 换成 `setup-quota`。既有仓库 CLI 的 `setup local` 配对默认仍只同步额度。用量模式绑定当前 Codex 用户和工作区，切换时拒绝上报。安装包和权限为 0600 的配对文件保存在 `~/.ai-workbench-codex/`，后台运行无需打开仓库或启动 MCP。保留该目录的 `device-id`，以便重新配对时沿用设备编号。
+
+定时器 `aiw-codex-upload.timer` 每 5 分钟检查一次，有变化时上报，无变化时每小时更新一次。失败后下次重新采样。使用代理时，需要让 systemd 用户服务也能访问官方额度接口和网站。如需停止，先暂停定时器，再在网站撤销密钥。
+
+```bash
+./scripts/codex-sync-linux.sh status
+./scripts/codex-sync-linux.sh sync
+./scripts/codex-sync-linux.sh pause
+./scripts/codex-sync-linux.sh resume
+```
 
 ## 1. 连接隔离 Workbench
 
@@ -41,7 +82,7 @@ Windows 配置程序将 Skill 安装到 `~/.agents/skills/aiw-codex-quota/SKILL.
 
 ### Windows 桌面客户端
 
-1. 登录 Workbench 并打开「账户与用量 → Codex 本机同步」。点击「下载 Windows 配置程序」，把 `ai-workbench-codex-quota.ps1` 保存到 Windows「下载」文件夹，保留文件名。
+1. 登录 Workbench 并打开「账户与用量 → Codex 额度」。在「本机同步设置」选择 Windows，点击「下载 Windows 配置程序」，把 `ai-workbench-codex-quota.ps1` 保存到 Windows「下载」文件夹，保留文件名。
 2. 确认 Windows 电脑能打开页面填写的 Workbench 地址，在该电脑的 PowerShell 运行整段配置命令。
 3. 程序先检查网络连接和官方 Codex Plus 登录。看到隐藏输入提示后，回到网页生成并复制上传密钥，再粘贴进 PowerShell 提示中。用先前保存的上传密钥也可以。密钥只显示一次，请勿粘贴到普通命令行或聊天。程序会上传一次快照、保存配对并配置本机 MCP 和 Skill。
 4. 安装成功后刷新 Workbench，在「总览 → 当前余额与额度」或同步页查看本人的采样时间、额度和积分，并与同一 Plus 账户的官方页面核对。重启 Codex 桌面端，在新的本地项目对话运行 `$aiw-codex-quota 同步一次`。[Codex 官方用量](https://chatgpt.com/codex/settings/usage)
@@ -60,7 +101,7 @@ ssh.exe -N -o ExitOnForwardFailure=yes -L 127.0.0.1:13100:127.0.0.1:3100 'user@s
 
 若要手动同步，在 Windows PowerShell 运行：`powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$env:LOCALAPPDATA\AI Workbench\Codex Quota\ai-workbench-codex-quota.ps1" -Action sync -Mode local`。撤销授权时，先暂停 Codex 桌面任务，在 Workbench 点击「撤销上传密钥」，再执行 `Remove-Item "$env:LOCALAPPDATA\AI Workbench\Codex Quota\local.json"` 删除本机配对。
 
-OpenAI 的 App Server 认证文档限制商业或托管服务使用该认证。此试点在成员本机调用 App Server，Workbench 只接收最小快照。扩大试点前需核对最终部署形态的授权范围。应使用官方登录流程，不读取或搬运 `auth.json`、浏览器 Cookie、OAuth token、会话或代码。[App Server 认证说明](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+OpenAI 的 App Server 认证文档限制商业或托管服务使用该认证。此试点在成员本机调用 App Server，Workbench 只接收最小快照。扩大试点前需核对最终部署形态的授权范围。应使用官方登录流程，不直接读取或搬运 `auth.json`、浏览器 Cookie、OAuth token。启用用量统计时只在本机解析会话日志，不上传会话原文或代码。[App Server 认证说明](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
 
 ## 停止上报与命令行验证
 

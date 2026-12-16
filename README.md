@@ -74,7 +74,9 @@ Sub2API 同步只调用 `GET /v1/usage` 读取站点已有的用量记录。多�
 
 ### ChatGPT · Codex
 
-成员自己的 Plus 可以试用 Windows 本机 MCP 同步，额度快照仅本人可见。登录 Workbench 后打开「账户与用量 → Codex 本机同步」，下载 Windows PowerShell 配置程序，检查连接与 Plus 登录后会提示输入上传密钥。配置向导可生成适用于 Windows 本机 SSH 隧道的命令。详细步骤见 [Codex 本机额度同步试点](docs/codex-connector.md)。
+Arch Linux x86_64 可在「账户与用量 → Codex 额度」下载 [codex-cost 插件](docs/codex-connector.md#linux)，查看周额度、重置时间及按本机用量估算的整周容量。配对后由 systemd 用户定时器上传。额度和积分仅本人可见，请求数与 Token 总量计入团队排行。
+
+成员自己的 Plus 可以试用 Windows 本机 MCP 同步，额度快照仅本人可见。登录 Workbench 后打开「账户与用量 → Codex 额度」，下载 Windows PowerShell 配置程序，检查连接与 Plus 登录后会提示输入上传密钥。配置向导可生成适用于 Windows 本机 SSH 隧道的命令。详细步骤见 [Codex 本机额度同步试点](docs/codex-connector.md)。
 
 1. 在运行 Worker 的机器上[安装官方 Codex CLI](https://developers.openai.com/codex/cli)，确认运行工作台的系统用户可以执行 `codex --version`。如果 systemd 的 `PATH` 找不到它，在 `.env.local` 设置 `AIW_CODEX_BIN` 为可执行文件的绝对路径，并重启 Worker。
 2. 打开「账户与用量 → 添加账户」，选择 **ChatGPT · Codex**，填写显示名称。保存后展开「明细与管理」，查看带账户编号的授权命令。

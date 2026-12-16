@@ -1,12 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withWorkspace } from "@/lib/auth";
+import { linuxArchive } from "@/lib/codex-week";
 import { codexConnectorEnabled } from "@/lib/codex-connector";
 
 export const runtime = "nodejs";
 
-export const GET = withWorkspace(async () => {
+export const GET = withWorkspace(async (request) => {
   if (!codexConnectorEnabled()) return Response.json({ error: "Codex 本机同步试点尚未启用" }, { status: 404 });
+  if (new URL(request.url).searchParams.get("platform") === "linux") {
+    const archive = await readFile(join(process.cwd(), "scripts", linuxArchive));
+    return new Response(archive, { headers: {
+      "Content-Type": "application/gzip",
+      "Content-Disposition": `attachment; filename="${linuxArchive}"`,
+      "X-Content-Type-Options": "nosniff",
+    } });
+  }
   const raw = await readFile(join(process.cwd(), "scripts", "codex-connector.windows.ps1"));
   const hasBom = raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf;
   const script = hasBom ? raw.subarray(3) : raw;

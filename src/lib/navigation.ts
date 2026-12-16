@@ -18,8 +18,8 @@ export const workspaces = {
     views: [
       { label: "账户额度", href: "/ai" },
       { label: "Gemini 额度", href: "/ai/quota" },
+      { label: "Codex 额度", href: "/ai/codex-connector" },
       { label: "用量分析", href: "/ai/usage" },
-      { label: "Codex 本机同步", href: "/ai/codex-connector", connector: "Codex" },
       { label: "WorkBuddy 本机同步", href: "/ai/workbuddy-connector", connector: "WorkBuddy" },
       { label: "DeepSeek 本机同步", href: "/ai/dsh-connector", connector: "DeepSeek" },
       { label: "Pi Agent 本机同步", href: "/ai/pi-connector", connector: "Pi Agent" },

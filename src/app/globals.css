@@ -598,10 +598,15 @@ select.analytics-input { max-width: min(100%, 280px); }
 }
 @media (max-width: 640px) {
   .shell-inner { padding-block: 8px; }
-  .workspace-views-ai { flex-wrap: nowrap; align-items: center; gap: 7px; }
+  .workspace-views-ai { align-items: center; gap: 4px 10px; justify-content: space-between; }
+  @media (max-width: 475px) {
+    .workspace-views-ai { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+    .workspace-views-ai a { justify-content: center; }
+    .workspace-views-ai .workspace-connector-select { grid-column: span 2; width: 100%; max-width: none; text-align: center; }
+  }
   .workspace-views-ai a { padding-inline: 0; font-size: 14px; white-space: nowrap; }
   .workspace-views-ai .workspace-connector-link { display: none; }
-  .workspace-connector-select { display: block; flex: 0 1 auto; min-width: 0; max-width: 112px; min-height: 44px; margin-left: auto; border: 0; color: var(--cyan); background: var(--panel-soft); font-size: 14px; }
+  .workspace-connector-select { display: block; flex: 0 0 105px; min-width: 0; max-width: 112px; min-height: 44px; margin-left: auto; border: 0; color: var(--cyan); background: var(--panel-soft); font-size: 14px; }
   .shell-session { grid-area: 1 / 2; gap: 5px; }
   .shell-identity { max-width: min(22vw, 130px); }
   .shell-identity strong { max-width: 100%; font-size: 13.5px; }

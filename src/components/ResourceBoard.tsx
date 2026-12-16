@@ -86,7 +86,7 @@ export function ResourceBoard({ data, now, refresh, onRefresh, refreshing, detai
       content: <article className="resource-card" aria-label={title} data-ag-spotlight="">
         <div className="resource-top">
           <div><h3 className="resource-name">{title}</h3><div className="resource-sub">{source} · 本机同步</div></div>
-          <Link className="text-link" href={`/ai/${id}-connector`}>{pending ? "配置同步" : "同步设置"} <ArrowUpRight size={14} /></Link>
+          <Link className="text-link" href={`/ai/${id}-connector`}>{pending ? "配置同步" : id === "codex" ? "额度详情" : "同步设置"} <ArrowUpRight size={14} /></Link>
         </div>
         {body}
       </article>,
@@ -94,7 +94,7 @@ export function ResourceBoard({ data, now, refresh, onRefresh, refreshing, detai
   }
   const { personalCodex, personalWorkbuddy, personalDsh, personalPi } = data;
   if (personalCodex) addDevice("codex", "个人 Codex 额度", "ChatGPT", personalCodex.report
-    ? <CodexQuota report={personalCodex.report} now={now} showWeeklyReset barStyle />
+    ? <CodexQuota report={personalCodex.report} now={now} />
     : <p className="resource-sub">等待电脑首次上传额度</p>, !personalCodex.report);
   if (personalWorkbuddy) addDevice("workbuddy", "个人 WorkBuddy 用量", "WorkBuddy", <WorkbuddySnapshot report={personalWorkbuddy.report} now={now} compact />);
   if (personalDsh) addDevice("dsh", "个人 DeepSeek Harness 用量", "DeepSeek 官方", <DshSnapshot report={personalDsh.report} now={now} compact />);
