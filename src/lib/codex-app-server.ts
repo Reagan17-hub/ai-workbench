@@ -61,11 +61,12 @@ export function parseCodexUsage(value: unknown, accountTier: unknown): CodexSnap
 }
 
 export interface CodexCommand { executable: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }
+export type MatchesCodexCreator = (userId: unknown, accountId: unknown) => boolean;
 
 export async function readCodexAppServer(
   { executable, args, cwd, env }: CodexCommand,
-  binding?: { key: string; expected?: string },
-): Promise<{ quota: CodexSnapshot; fingerprint: string | null }> {
+  binding?: { key: string; expected?: string; bindWorkspace?: boolean },
+): Promise<{ quota: CodexSnapshot; fingerprint: string | null; matchesCreator: MatchesCodexCreator | null }> {
   const detached = process.platform !== "win32";
   const child = spawn(executable, args, { cwd, env, detached, stdio: ["pipe", "pipe", "ignore"] });
 
@@ -75,6 +76,8 @@ export async function readCodexAppServer(
     let nextId = 1;
     let tier: unknown;
     let fingerprint: string | null = null;
+    let userId: string | undefined;
+    let matchesCreator: MatchesCodexCreator | null = null;
     let settled = false;
     function finish(result: CodexSnapshot | Error) {
       if (settled) return;
@@ -87,7 +90,7 @@ export async function readCodexAppServer(
         try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
       } else child.kill("SIGKILL");
       if (result instanceof Error) reject(result);
-      else resolve({ quota: result, fingerprint });
+      else resolve({ quota: result, fingerprint, matchesCreator });
     }
     const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
     const timer = setTimeout(() => finish(new Error("Codex 用量查询超时")), 18_000);
@@ -120,13 +123,26 @@ export async function readCodexAppServer(
             if (account?.type !== "chatgpt") throw new Error("官方 Codex CLI 未识别到 ChatGPT 登录");
             tier = account.planType;
             if (binding) {
-              if (typeof account.email !== "string" || !account.email.trim()) throw new Error("官方 Codex CLI 未返回可用于本机绑定的账户标识");
-              fingerprint = createHmac("sha256", binding.key).update(account.email.trim().toLowerCase()).digest("hex");
-              if (binding.expected && binding.expected !== fingerprint) throw new Error("Codex 登录账户已切换，请恢复原账户或重新配对");
+              if (typeof message.result.userId === "string") userId = message.result.userId;
+              if (!binding.bindWorkspace) {
+                if (typeof account.email !== "string" || !account.email.trim()) throw new Error("官方 Codex CLI 未返回可用于本机绑定的账户标识");
+                fingerprint = createHmac("sha256", binding.key).update(account.email.trim().toLowerCase()).digest("hex");
+                if (binding.expected && binding.expected !== fingerprint) throw new Error("Codex 登录账户已切换，请恢复原账户或重新配对");
+              }
             }
             nextId = 3;
             send({ method: "account/rateLimits/read", id: 3 });
           } else {
+            // Keep provider identities inside this process, out of reports and settings.
+            const accountId = message.result.accountId;
+            if (userId && typeof accountId === "string" && accountId) {
+              matchesCreator = (user, workspace) => user === userId && workspace === accountId;
+            }
+            if (binding?.bindWorkspace) {
+              if (!matchesCreator) throw new Error("无法确认 Codex 用户和工作区，请检查官方 CLI 版本");
+              fingerprint = createHmac("sha256", binding.key).update(JSON.stringify([userId, accountId])).digest("hex");
+              if (binding.expected && binding.expected !== fingerprint) throw new Error("Codex 登录账户或工作区已切换，已停止上报");
+            }
             return finish(parseCodexUsage(message.result, tier));
           }
         }

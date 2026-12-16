@@ -4,6 +4,37 @@
 
 Workbench 的「账户与用量 → Codex 本机同步」展示个人 Codex 快照。每位成员保留一份最新快照和一个有效期为 30 天的上传密钥。换发会使旧密钥失效，撤销保留上次快照。快照仅本人可见。窗口过了重置时间或快照超过 24 小时后，当前可用量显示「未知」。模拟模式仅在隔离实例显式启用 `AIW_CODEX_CONNECTOR_ALLOW_MOCK=true` 后可用。
 
+## Linux
+
+在仓库根目录使用 Node.js 22.19 及以上版本和项目锁定的依赖。先运行以下命令检查当前登录账号的实际额度和用量。预览通过本机官方 [Codex App Server](https://learn.chatgpt.com/docs/app-server#auth-endpoints) 查询额度，不需要网站密钥，不向 Workbench 上传，也不会调用模型。
+
+```bash
+npm run codex-connector -- preview
+```
+
+- 按北京时间统计今天和前 7 个自然日。只统计 `CODEX_HOME`（默认 `~/.codex`）下 `sessions` 和 `archived_sessions` 中，归属当前用户和工作区的 OpenAI 会话。已在 Codex CLI 0.177.4 验证。仅有旧版 `token_count` 或缺少归属信息的日志会跳过。
+- 每条有用量的 `token_usage_record` 按响应 ID 去重，工具调用期间的多次模型响应会分别计数。缓存输入和推理输出属于输入与输出的子集。上传随机设备编号及每日每个模型的请求数与 Token 汇总。同一设备、日期、模型的上报会覆盖旧值，重试不会累加。不要把同一份日志复制到多台设备重复上报。
+- 额度和积分仅本人可见。用量进入个人分析，请求数和 Token 总量计入团队排行。上报内容不含对话、路径、响应 ID、邮箱、Codex 用户标识或登录凭据。现行网站协议只识别 Plus 名称，其他支持的个人套餐（例如 `prolite`）显示为 Codex 或未知，额度窗口按官方实际返回展示。
+
+### 配对与管理
+
+下面的安装命令会立即向指定网站上传一次，并启用当前 Linux 用户的定时器。将地址换成已启用接收端的实例。先在该实例的「账户与用量 → Codex 本机同步」生成个人上传密钥，在终端隐藏输入提示中粘贴。密钥有效期 30 天，重新生成会使原密钥失效。
+
+```bash
+./scripts/codex-sync-linux.sh setup-usage http://127.0.0.1:3119
+```
+
+只需要额度时把 `setup-usage` 换成 `setup-quota`。既有仓库 CLI 的 `setup local` 配对默认仍只同步额度。用量模式绑定当前 Codex 用户和工作区，切换时拒绝上报。安装包和权限为 0600 的配对文件保存在 `~/.ai-workbench-codex/`，后台运行无需打开仓库或启动 MCP。保留该目录的 `device-id`，以便重新配对时沿用设备编号。
+
+定时器 `aiw-codex-upload.timer` 每 5 分钟检查一次，有变化时上报，无变化时每小时更新一次。失败后下次重新采样。使用代理时，需要让 systemd 用户服务也能访问官方额度接口和网站。如需停止，先暂停定时器，再在网站撤销密钥。
+
+```bash
+./scripts/codex-sync-linux.sh status
+./scripts/codex-sync-linux.sh sync
+./scripts/codex-sync-linux.sh pause
+./scripts/codex-sync-linux.sh resume
+```
+
 ## 1. 连接隔离 Workbench
 
 试点接收端由 Web 进程的 `AIW_CODEX_CONNECTOR_ENABLED=true` 启用，默认关闭。模拟快照上传另外需要设置 `AIW_CODEX_CONNECTOR_ALLOW_MOCK=true`；生产环境保持关闭。测试时可以新建空目录，使用独立账号和端口。在仓库目录运行以下命令（macOS 或 Linux）。
@@ -60,7 +91,7 @@ ssh.exe -N -o ExitOnForwardFailure=yes -L 127.0.0.1:13100:127.0.0.1:3100 'user@s
 
 若要手动同步，在 Windows PowerShell 运行：`powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$env:LOCALAPPDATA\AI Workbench\Codex Quota\ai-workbench-codex-quota.ps1" -Action sync -Mode local`。撤销授权时，先暂停 Codex 桌面任务，在 Workbench 点击「撤销上传密钥」，再执行 `Remove-Item "$env:LOCALAPPDATA\AI Workbench\Codex Quota\local.json"` 删除本机配对。
 
-OpenAI 的 App Server 认证文档限制商业或托管服务使用该认证。此试点在成员本机调用 App Server，Workbench 只接收最小快照。扩大试点前需核对最终部署形态的授权范围。应使用官方登录流程，不读取或搬运 `auth.json`、浏览器 Cookie、OAuth token、会话或代码。[App Server 认证说明](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
+OpenAI 的 App Server 认证文档限制商业或托管服务使用该认证。此试点在成员本机调用 App Server，Workbench 只接收最小快照。扩大试点前需核对最终部署形态的授权范围。应使用官方登录流程，不直接读取或搬运 `auth.json`、浏览器 Cookie、OAuth token。启用用量统计时只在本机解析会话日志，不上传会话原文或代码。[App Server 认证说明](https://learn.chatgpt.com/docs/app-server#auth-endpoints)
 
 ## 停止上报与命令行验证
 
