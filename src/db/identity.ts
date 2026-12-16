@@ -103,6 +103,20 @@ function identity() {
   ensureColumn("news_items", "content_json", "TEXT NOT NULL DEFAULT ''");
   db.exec("BEGIN IMMEDIATE");
   try {
+    ensureColumn("shared_quota_members", "last_collection", "TEXT");
+    ensureColumn("shared_quota_cycles", "reset_estimated", "INTEGER NOT NULL DEFAULT 0");
+    if (ensureColumn("shared_quota_cycles", "observation_source", "TEXT NOT NULL DEFAULT 'legacy'")) {
+      db.exec("UPDATE shared_quota_cycles SET observation_source = 'manual' WHERE source_device_id = 'manual-web'");
+    }
+    if (ensureColumn("shared_quota_cycles", "superseded", "INTEGER NOT NULL DEFAULT 0")) {
+      // Retain displaced deadlines for audit, but don't revive them after a corrected reset expires.
+      db.exec(`UPDATE shared_quota_cycles AS old SET superseded = 1 WHERE EXISTS (
+        SELECT 1 FROM shared_quota_cycles AS newer
+        WHERE newer.pool_id = old.pool_id AND newer.model_pool = old.model_pool
+          AND newer.window_kind = old.window_kind AND newer.sampled_at_ms > old.sampled_at_ms
+          AND newer.reset_at_ms < old.reset_at_ms AND newer.reset_at_ms > newer.sampled_at_ms
+      )`);
+    }
     ensureColumn("ai_model_releases", "canonical_slug", "TEXT NOT NULL DEFAULT ''");
     const addedChampionNotifiedAt = ensureColumn("daily_champions", "notified_at", "TEXT");
     ensureColumn("daily_champions", "notify_lease_until", "INTEGER");

@@ -51,11 +51,45 @@ const timestampSchema = z.string().refine((value) => {
 export const modelPoolSchema = z.enum(modelPools);
 export const windowKindSchema = z.enum(windowKinds);
 
+const quotaSources = ["agy-cli-usage", "agy-cli-statusline", "powertools-accounts", "powertools-snapshots", "powertools-quota-samples"] as const;
+export type QuotaSource = typeof quotaSources[number] | "manual" | "legacy";
+export const quotaSourceLabels: Record<QuotaSource, string> = {
+  "agy-cli-usage": "官方 CLI", "agy-cli-statusline": "CLI 状态栏",
+  "powertools-accounts": "PowerTools 账号", "powertools-snapshots": "PowerTools 快照",
+  "powertools-quota-samples": "PowerTools 采样", manual: "网页校准", legacy: "旧版客户端",
+};
+const windowState = z.enum(["observed", "not-returned", "unavailable", "expired", "invalid", "ambiguous"]);
+export const collectionSchema = z.strictObject({
+  usage: z.enum(["ok", "empty", "partial"]),
+  cli: z.enum(["ok", "failed", "unavailable", "disabled"]),
+  "5h": windowState,
+  weekly: windowState,
+});
+export type CollectionStatus = z.infer<typeof collectionSchema>;
+export function missingQuotaLabel(state?: CollectionStatus[WindowKind]) {
+  switch (state) {
+    case "not-returned": return "官方未返回该窗口";
+    case "expired": return "本地快照已过期";
+    case "invalid": return "缺少有效比例或重置时间";
+    case "ambiguous": return "需确认额度账号";
+    case "unavailable": return "未采集到额度";
+    default: return "暂无快照";
+  }
+}
+
+export function usageSyncLabel(status?: CollectionStatus) {
+  if (!status) return "";
+  return { ok: "用量已上报", empty: "未发现可上报的用量", partial: "用量读取不完整，已保留上次统计" }[status.usage];
+}
+
 export const quotaSnapshotInputSchema = z.strictObject({
   modelPool: modelPoolSchema,
   windowKind: windowKindSchema,
   remainingPercent: z.number().finite().min(0).max(100),
   resetAt: timestampSchema,
+  observedAt: timestampSchema.optional(),
+  source: z.enum(quotaSources).optional(),
+  resetEstimated: z.boolean().optional(),
 });
 
 export const usageBucketInputSchema = z.strictObject({
@@ -73,9 +107,11 @@ export const sharedQuotaReportSchema = z.strictObject({
   version: z.literal(1),
   deviceId: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/, "设备标识格式无效"),
   sampledAt: timestampSchema,
+  collection: collectionSchema.optional(),
   quota: z.array(quotaSnapshotInputSchema).max(12).optional().default([]),
   buckets: z.array(usageBucketInputSchema).max(MAX_BUCKETS_PER_REPORT).default([]),
-});
+}).refine((value) => new Set(value.quota.map(q => `${q.modelPool}:${q.windowKind}`)).size === value.quota.length,
+  "同一额度窗口不能重复上报");
 
 export type QuotaSnapshotInput = z.infer<typeof quotaSnapshotInputSchema>;
 export type UsageBucketInput = z.infer<typeof usageBucketInputSchema>;
@@ -190,6 +226,8 @@ export interface StoredCycle {
   sourceDeviceId: string | null;
   sampledAt: string;
   sampledAtMs: number;
+  source: QuotaSource;
+  resetEstimated: boolean;
 }
 
 export interface StoredBucket {
@@ -211,11 +249,12 @@ export interface PoolMemberMeta {
   label: string;
   role: "owner" | "member";
   lastSyncedAt: string | null;
+  usageIncomplete?: boolean;
   lastDeviceId: string | null;
   devicesCount: number;
 }
 
-export type MemberSyncStatus = "synced" | "stale" | "never";
+export type MemberSyncStatus = "synced" | "stale" | "never" | "partial";
 
 export interface MemberCycleShare {
   userId: number;
@@ -243,6 +282,8 @@ export interface CycleAttribution {
   cycleStartAt: string;
   resetAt: string | null;
   sampledAt: string | null;
+  source: QuotaSource | null;
+  resetEstimated: boolean;
   remainingPercent: number | null;
   usedPercent: number | null;
   totalCostUsd: number;
@@ -274,6 +315,7 @@ export interface SharedQuotaPoolReport {
     active: boolean;
     expiresAt: string | null;
     lastSyncedAt: string | null;
+    collection?: CollectionStatus;
     devices: { deviceId: string; lastUpdatedAt: string }[];
   };
   modelPools: ModelPoolView[];
@@ -285,10 +327,13 @@ export interface HomeSharedQuotaSummary {
   memberCount: number;
   lastSyncedAt: string | null;
   tokenActive: boolean;
+  collection?: CollectionStatus;
   myWeeklyRequests: number;
   cnyRate: number;
   modelPool: ModelPool;
   active5h: {
+    source?: QuotaSource | null;
+    resetEstimated?: boolean;
     remainingPercent: number;
     usedPercent: number;
     resetAt: string;
@@ -299,6 +344,8 @@ export interface HomeSharedQuotaSummary {
     isComplete: boolean;
   } | null;
   activeWeekly: {
+    source?: QuotaSource | null;
+    resetEstimated?: boolean;
     remainingPercent: number;
     usedPercent: number;
     resetAt: string;
@@ -311,19 +358,22 @@ export interface HomeSharedQuotaSummary {
   sampledAt: string | null;
 }
 
-// The current upload protocol timestamps reports, not the source files.
+// Modern clients timestamp each source observation separately from the upload heartbeat.
 export function quotaSnapshotStale(reportedAt: string | null, nowMs: number) {
   return Boolean(reportedAt && nowMs - Date.parse(reportedAt) >= 2 * 60 * 60_000);
 }
 
-export function quotaSyncLabel(lastSyncedAt: string | null, tokenActive: boolean, nowMs: number) {
+export function quotaSyncLabel(lastSyncedAt: string | null, tokenActive: boolean, nowMs: number, collection?: CollectionStatus) {
   if (!tokenActive) return lastSyncedAt ? "上传密钥已失效" : "待配对";
   if (!lastSyncedAt) return "等待首次上报";
-  return nowMs - Date.parse(lastSyncedAt) > STALE_MEMBER_MS ? "超过 30 分钟未上报" : "客户端上报正常";
+  if (nowMs - Date.parse(lastSyncedAt) > STALE_MEMBER_MS) return "超过 30 分钟未上报";
+  if (collection?.usage === "partial") return "用量待补传";
+  if (collection?.usage === "empty" && collection["5h"] !== "observed" && collection.weekly !== "observed") return "设备已连接，暂无用量和 Gemini 额度";
+  return "客户端上报正常";
 }
 
 export function evaluateMemberSyncStatus(
-  member: Pick<PoolMemberMeta, "lastSyncedAt">,
+  member: Pick<PoolMemberMeta, "lastSyncedAt" | "usageIncomplete">,
   options: { isActive: boolean; nowMs: number; cycleResetAtMs: number | null; cycleSampledAtMs: number | null },
 ): MemberSyncStatus {
   if (!member.lastSyncedAt) return "never";
@@ -331,6 +381,7 @@ export function evaluateMemberSyncStatus(
   if (!Number.isFinite(syncedMs)) return "never";
   if (options.isActive) {
     if (options.nowMs - syncedMs > STALE_MEMBER_MS) return "stale";
+    if (member.usageIncomplete) return "partial";
     if (options.cycleSampledAtMs !== null && syncedMs + QUOTA_SYNC_LAG_GRACE_MS < options.cycleSampledAtMs) {
       return "stale";
     }
@@ -477,6 +528,8 @@ export function computeCycleAttribution(
     cycleStartAt: new Date(winStartMs).toISOString(),
     resetAt: cycle ? new Date(cycle.resetAtMs).toISOString() : null,
     sampledAt: cycle?.sampledAt ?? null,
+    source: cycle?.source ?? null,
+    resetEstimated: cycle?.resetEstimated ?? false,
     remainingPercent: remainingPct,
     usedPercent: usedPct,
     totalCostUsd: roundUsd(totalCostUsd),

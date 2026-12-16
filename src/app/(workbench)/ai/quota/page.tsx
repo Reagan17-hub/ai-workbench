@@ -11,9 +11,13 @@ import { WindowsSilentFixBanner } from "@/components/WindowsSilentFixBanner";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import {
   DEFAULT_CNY_RATE,
+  missingQuotaLabel,
   modelPoolLabels,
+  quotaSourceLabels,
   quotaSnapshotStale,
   quotaSyncLabel,
+  usageSyncLabel,
+  type CollectionStatus,
   windowKindLabels,
   type CycleAttribution,
   type ModelPool,
@@ -87,6 +91,7 @@ function CycleCard({
   nowMs,
   isSolo,
   onOpenManual,
+  collection,
 }: {
   cycle: CycleAttribution;
   currentUserId: number;
@@ -94,6 +99,7 @@ function CycleCard({
   nowMs: number;
   isSolo: boolean;
   onOpenManual: (windowKind: WindowKind) => void;
+  collection?: CollectionStatus;
 }) {
   const stale = quotaSnapshotStale(cycle.sampledAt, nowMs);
   const severity = stale ? "warning" : remainingSeverity(cycle.remainingPercent);
@@ -110,11 +116,12 @@ function CycleCard({
               ? isSolo
                 ? "按最近滚动窗口统计 · 尚未收到本轮剩余百分比"
                 : "按最近滚动窗口统计 · 尚未收到本轮总池剩余额度"
-              : `${formatResetCountdown(cycle.resetAt, nowMs)}（${cycle.resetAt ? formatQuotaTime(cycle.resetAt) : "未知"}）`}
+              : cycle.resetEstimated ? "官方尚未给出重置时间，暂按窗口长度估算周期"
+                : `${formatResetCountdown(cycle.resetAt, nowMs)}（${cycle.resetAt ? formatQuotaTime(cycle.resetAt) : "未知"}）`}
           </p>
         </div>
         <div className={styles.pillRow}>
-          {cycle.isFallbackWindow && <span className="tag warn">{isSolo ? "待推送剩余额度" : "待推送总池额度"}</span>}
+          {cycle.isFallbackWindow && <span className="tag warn">{missingQuotaLabel(collection?.[cycle.windowKind])}</span>}
           {stale && <span className="tag warn">快照已过期 · 超过 2 小时未更新</span>}
           {!stale && !cycle.isFallbackWindow && cycle.estimatedFullCycleUsd !== null && (
             <span className="tag cyan" title={isSolo ? "按本轮已上报等效金额 ÷ 已用百分比反推" : "按当前全员上报等效金额 ÷ 总池已用百分比反推"}>
@@ -187,7 +194,7 @@ function CycleCard({
 
         <p className={styles.quotaSub}>
           {cycle.sampledAt
-            ? `快照更新 ${formatQuotaTime(cycle.sampledAt)}（北京时间） · 周期起点 ${formatQuotaTime(cycle.cycleStartAt)}`
+            ? `${cycle.source ? quotaSourceLabels[cycle.source] : "快照"} · ${formatQuotaTime(cycle.sampledAt)}（北京时间） · 周期起点 ${formatQuotaTime(cycle.cycleStartAt)}`
             : `统计区间自 ${formatQuotaTime(cycle.cycleStartAt)} 起`}
         </p>
       </div>
@@ -197,12 +204,14 @@ function CycleCard({
           {isSolo ? (
             <>
               <strong>待同步：</strong>
-              本机客户端近期尚未上报，在电脑运行同步脚本或保持定时任务开启后将自动更新。
+              {cycle.members.some(member => member.syncStatus === "partial")
+                ? "本机用量读取不完整。请检查本地对话库，下一次完整上报后将自动重算。"
+                : "本机客户端近期尚未上报，在电脑运行同步脚本或保持定时任务开启后将自动更新。"}
             </>
           ) : (
             <>
               <strong>待校准：</strong>
-              {cycle.pendingMembers.join("、")} 近期未同步，当前占比仅反映已同步成员；对方补传后将自动重算。
+              {cycle.pendingMembers.join("、")} 的用量待补齐，当前占比仅反映已上报数据，补传后将自动重算。
             </>
           )}
         </div>
@@ -216,12 +225,12 @@ function CycleCard({
             const swatchClass = SEGMENT_CLASSES[index % SEGMENT_CLASSES.length];
             const syncClass = member.syncStatus === "synced"
               ? styles.syncOk
-              : member.syncStatus === "stale"
+              : member.syncStatus === "stale" || member.syncStatus === "partial"
                 ? styles.syncWarn
                 : styles.syncMuted;
             const syncLabel = member.syncStatus === "synced"
               ? `已同步 · ${fmtRelativeSync(member.lastSyncedAt, nowMs)}`
-              : member.syncStatus === "stale"
+              : member.syncStatus === "partial" ? "用量待补传" : member.syncStatus === "stale"
                 ? `待同步 · ${fmtRelativeSync(member.lastSyncedAt, nowMs)}`
                 : "尚未上报";
 
@@ -447,7 +456,7 @@ function SharedQuotaPageInner() {
     const currentCycle = windowKind === "5h" ? activeModelView.active5h : activeModelView.activeWeekly;
     setManualError("");
     setManualRemaining(currentCycle?.remainingPercent != null && !quotaSnapshotStale(currentCycle.sampledAt, nowMs) ? String(currentCycle.remainingPercent) : "");
-    setManualResetLocal(currentCycle?.resetAt ? new Date(Date.parse(currentCycle.resetAt) + 8 * 3600_000).toISOString().slice(0, 16) : "");
+    setManualResetLocal(currentCycle?.resetAt && !currentCycle.resetEstimated ? new Date(Date.parse(currentCycle.resetAt) + 8 * 3600_000).toISOString().slice(0, 16) : "");
     setManualTarget({ poolId: activePool.id, modelPool: activeModelView.modelPool, windowKind });
   }
 
@@ -593,17 +602,20 @@ function SharedQuotaPageInner() {
           </div>
 
           <div className={styles.syncSummary}>
-            <strong>{quotaSyncLabel(activePool.myToken.lastSyncedAt, activePool.myToken.active, nowMs)}</strong>
+            <strong>{quotaSyncLabel(activePool.myToken.lastSyncedAt, activePool.myToken.active, nowMs, activePool.myToken.collection)}</strong>
             {activePool.myToken.lastSyncedAt && <span>我的设备最近上报 · {formatQuotaTime(activePool.myToken.lastSyncedAt)}（北京时间）</span>}
+            {activePool.myToken.collection && <span>{usageSyncLabel(activePool.myToken.collection)}</span>}
+            {activePool.myToken.collection?.cli === "failed" && <span>官方 CLI 查询失败，请检查 agy 登录状态和网络。</span>}
             {!activePool.myToken.active ? <span>在下方生成上传密钥，再到电脑上配对。</span>
               : activeModelView.active5h?.isFallbackWindow || activeModelView.activeWeekly?.isFallbackWindow
-                ? <span>用量和剩余额度分别同步。缺少快照时，可检查 Powertools 或 CLI 状态栏，也可在下方校准。</span>
+                ? <span>用量和额度分别同步。可用 <code>agy usage --json</code> 核对官方返回的窗口，或在下方校准。</span>
                 : null}
           </div>
           <div className={styles.windowGrid}>
             {activeModelView.active5h && (
               <CycleCard
                 cycle={activeModelView.active5h}
+                collection={activeModelView.modelPool === "gemini" ? activePool.myToken.collection : undefined}
                 currentUserId={state.data.currentUserId}
                 cnyRate={activePool.cnyRate}
                 nowMs={nowMs}
@@ -614,6 +626,7 @@ function SharedQuotaPageInner() {
             {activeModelView.activeWeekly && (
               <CycleCard
                 cycle={activeModelView.activeWeekly}
+                collection={activeModelView.modelPool === "gemini" ? activePool.myToken.collection : undefined}
                 currentUserId={state.data.currentUserId}
                 cnyRate={activePool.cnyRate}
                 nowMs={nowMs}
@@ -664,7 +677,7 @@ function SharedQuotaPageInner() {
               <div>
                 <h2 id="shared-quota-sync-heading">本机自动上报与配对（仅本人密钥）</h2>
                 <p className="resource-sub">
-                  在 Antigravity「费用对账」中配对 <code>agy-cost</code>，可每 5 分钟同步用量。近期的 Powertools 或 CLI 状态栏快照可提供 Gemini 剩余百分比和重置时间。缺少快照时，页面继续显示用量，额度可手动校准。
+                  在 Antigravity「费用对账」中配对 <code>agy-cost</code>，默认每 5 分钟同步用量。已登录同一套餐的 agy CLI 1.5.22+ 可直接查询官方额度，无需 PowerTools。官方只返回周额度时，5 小时窗口保持未知。
                 </p>
               </div>
               <a className="button small primary" href={`${ENDPOINT}/download?package=agy-cost`}>
@@ -775,7 +788,7 @@ function SharedQuotaPageInner() {
                     </a>
                   </div>
                   <p className="secondary-text" style={{ margin: 0, fontSize: 12.5 }}>
-                    Windows 用 DPAPI 保存上传密钥。旧版客户端迁移会沿用同站设备标识，收到 Gemini 5 小时和周额度后才自动清理同站旧任务。需要在关闭 Antigravity 后继续上报时，可运行 <code>agy-cost --install-schedule</code>。
+                    请确认 CLI 登录的是要同步的账号。也可选择仅桌面端，读取 PowerTools 当前账号快照。Windows 用 DPAPI 保存上传密钥。迁移时会沿用同站设备标识，确认额度生效后再清理旧任务。关闭 Antigravity 后仍需上报时，可运行 <code>agy-cost --install-schedule</code>。
                   </p>
                 </div>
 

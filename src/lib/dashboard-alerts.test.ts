@@ -26,6 +26,7 @@ it("combines Gemini alerts per pool and never treats stale or reset windows as l
   expect(old[0].detail).toContain("快照已过期");
   expect(old[0].detail).not.toContain("剩");
   expect(check({ active5h: { ...current, resetAt: iso() } })[0].detail).toBe("5 小时额度暂无快照");
+  expect(check({ active5h: null, collection: { usage: "ok", cli: "ok", "5h": "not-returned", weekly: "observed" } })).toEqual([]);
   expect(check({ active5h: null, activeWeekly: null, tokenActive: false })[0].severity).toBe("urgent");
 });
 
