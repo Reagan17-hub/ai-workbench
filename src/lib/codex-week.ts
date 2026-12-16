@@ -1,7 +1,7 @@
 import { quotaIsStale, type QuotaReport } from "./codex-connector";
 
-export const linuxArchive = "codex-cost-0.1.1-linux-x86_64.tar.gz";
-export const linuxSha256 = "cf3c3dd3e872a707e88a16b85c75d739af89ef5361a0b5b8991c656d75e04dfb";
+export const linuxArchive = "codex-cost-0.1.2-linux-x86_64.tar.gz";
+export const linuxSha256 = "2f0af47b3c6a70c592ef043f9329942fab29dc076b611ec885184e28fe883e7c";
 const plans = { free: "Free", go: "Go", plus: "Plus", pro: "Pro", prolite: "Pro Lite", promax: "Pro Max" };
 
 export function planLabel(plan: QuotaReport["quota"]["plan"]) {

@@ -181,7 +181,7 @@ export default function CodexConnectorPage() {
                       <div className="connector-step">
                         <h3 className="connector-step-title">1 · 安装或更新 codex-cost</h3>
                         <p className="connector-step-desc">适用于 Arch Linux x86_64。请先登录官方 Codex CLI。在下载目录运行以下命令。已配对的电脑升级后保留密钥和定时器，无需重新配对。</p>
-                        <div><a className="button small primary" href={`${endpoint}/download?platform=linux`}>下载 Linux 插件 0.1.1</a></div>
+                        <div><a className="button small primary" href={`${endpoint}/download?platform=linux`}>下载 Linux 插件 0.1.2</a></div>
                         {guide("Linux 安装命令", linuxInstall, "复制安装命令")}
                       </div>
                       <div className="connector-step">
