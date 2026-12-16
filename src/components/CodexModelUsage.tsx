@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { CODEX_ANALYTICS_ACCOUNT_ID, shiftUsageDate, usageRange, type AnalyticsDay } from "@/lib/usage-analytics";
 import { summarizeModelEfficiency } from "@/lib/usage-efficiency";
+import { formatUsageCount } from "@/lib/usage-format";
 import styles from "./CodexModelUsage.module.css";
 
 const periods = { day: "今日", week: "本周", recent: "近 8 天" } as const;
@@ -31,7 +32,11 @@ export function CodexModelUsage({ days, today }: { days: AnalyticsDay[]; today: 
     </div>
     <p className="resource-sub">{start}{start !== today && ` 至 ${today}`} · 北京时间自然日，汇总已同步设备，与上方额度重置周期可能不同。</p>
     {models.length ? <>
-      <p className={styles.totals} aria-live="polite">{models.length} 个模型 · {counts.format(requests)} 次响应 · {counts.format(total)} Token</p>
+      <p className={styles.totals} aria-live="polite">
+        {models.length} 个模型 ·{" "}
+        <span title={counts.format(requests)}>{formatUsageCount(requests)} 次响应</span> ·{" "}
+        <span title={`${counts.format(total)} Token`}>{formatUsageCount(total)} Token</span>
+      </p>
       <ol className={styles.list}>
         {models.map(({ model, requests, tokens, tokenBreakdown }) => {
           const share = total > 0 && tokens !== null ? tokens / total : null;
@@ -40,14 +45,15 @@ export function CodexModelUsage({ days, today }: { days: AnalyticsDay[]; today: 
             <details>
               <summary>
                 <span className={styles.name}>{model}{model === "codex-auto-review" && <small>自动审核</small>}</span>
-                <span>{requests === null ? "—" : counts.format(requests)} 次响应</span>
-                <b>{tokens === null ? "—" : counts.format(tokens)} Token</b>
+                <span title={requests === null ? undefined : counts.format(requests)}>{requests === null ? "—" : formatUsageCount(requests)} 次响应</span>
+                <b title={tokens === null ? undefined : `${counts.format(tokens)} Token`}>{tokens === null ? "—" : formatUsageCount(tokens)} Token</b>
                 <span className={styles.share}>
                   <span className="plan-bar" aria-hidden="true"><span className="plan-bar-fill" style={{ width: `${(share ?? 0) * 100}%` }} /></span>
                   {label}
                 </span>
               </summary>
               <dl className={styles.fields}>
+                <div><dt>总 Token</dt><dd>{tokens === null ? "—" : counts.format(tokens)}</dd></div>
                 {tokenBreakdown.map(({ field, value }) => field === "cacheCreationTokens" ? null :
                   <div key={field}><dt>{fields[field]}</dt><dd>{value === null ? "—" : counts.format(value)}</dd></div>)}
               </dl>

@@ -2,13 +2,7 @@
 
 import { workbuddyReportIsStale, type WorkbuddyReport } from "@/lib/workbuddy-connector";
 import { useAmountsHidden } from "@/components/HomePrivacy";
-
-function formatTokens(value: number) {
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return String(value);
-}
+import { formatUsageCount } from "@/lib/usage-format";
 
 export function formatWorkbuddyTime(value: string) {
   const date = new Date(value);
@@ -41,7 +35,7 @@ export function WorkbuddySnapshot({ report, now, compact = false }: { report: Wo
         <dl className="resource-metrics">
           <div>
             <dt>近 {report.quota.windowDays} 天用量</dt>
-            <dd>{formatTokens(totals.tokens)} Tokens · {totals.requests} 次</dd>
+            <dd>{formatUsageCount(totals.tokens)} Tokens · {formatUsageCount(totals.requests)} 次</dd>
           </div>
           {!hidden && report.quota.creditsWindow != null && (
             <div>
@@ -90,11 +84,11 @@ export function WorkbuddySnapshot({ report, now, compact = false }: { report: Wo
         </div>
         <div>
           <span className="secondary-text">请求 / Tokens</span>
-          <div><strong>{totals.requests} 次 · {formatTokens(totals.tokens)}</strong></div>
+          <div><strong>{formatUsageCount(totals.requests)} 次 · {formatUsageCount(totals.tokens)}</strong></div>
         </div>
         <div>
           <span className="secondary-text">缓存命中 / 输出</span>
-          <div><strong>{formatTokens(totals.cached)} · {formatTokens(totals.output)}</strong></div>
+          <div><strong>{formatUsageCount(totals.cached)} · {formatUsageCount(totals.output)}</strong></div>
         </div>
       </div>
       {topModels.length > 0 ? (
@@ -102,7 +96,7 @@ export function WorkbuddySnapshot({ report, now, compact = false }: { report: Wo
           {topModels.map(([model, stats]) => (
             <li key={model} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{model}</span>
-              <span className="secondary-text" style={{ whiteSpace: "nowrap" }}>{stats.requests} 次 · {formatTokens(stats.tokens)}</span>
+              <span className="secondary-text" style={{ whiteSpace: "nowrap" }}>{formatUsageCount(stats.requests)} 次 · {formatUsageCount(stats.tokens)}</span>
             </li>
           ))}
         </ul>
