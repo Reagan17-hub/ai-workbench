@@ -2,6 +2,7 @@ import { CalendarClock, Gauge } from "lucide-react";
 import { quotaIsStale, type QuotaReport } from "@/lib/codex-connector";
 import { codexWeek, planLabel, quotaWindows } from "@/lib/codex-week";
 import { formatResetCountdown } from "@/lib/time";
+import { formatUsageCount } from "@/lib/usage-format";
 import { WeeklyQuotaReset } from "@/components/WeeklyQuotaReset";
 import { useAmountsHidden } from "@/components/HomePrivacy";
 import styles from "./CodexQuota.module.css";
@@ -101,7 +102,7 @@ export function CodexQuota({ report, now, detail = false }: Props & { detail?: b
         }</p>}
         {usage && start !== null && <div className={styles.actual}>
           <span>本机已用 · {shortTime.format(start)} 起</span>
-          <b>{number.format(usage.totalTokens)} Token · {number.format(usage.requests)} 次响应</b>
+          <b><span title={`${number.format(usage.totalTokens)} Token`}>{formatUsageCount(usage.totalTokens)} Token</span> · {number.format(usage.requests)} 次响应</b>
         </div>}
       </section>
     </div>

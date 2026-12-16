@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { CodexQuota } from "@/components/CodexQuota";
+import { CodexModelUsage } from "@/components/CodexModelUsage";
 import { quotaReportSchema, type QuotaReport } from "./codex-connector";
 import { codexWeek } from "./codex-week";
 
@@ -23,6 +24,7 @@ it("shows the main weekly window by duration and never invents a short window", 
   const report = quotaReportSchema.parse(fixture());
   const detail = render(report);
   expect(detail).toContain("Pro100");
+  expect(detail).toContain(">3000万 Token</span>");
   expect(detail).toContain("98%");
   expect(detail).toContain("早期粗估");
   expect(detail).not.toContain("5 小时额度");
@@ -35,6 +37,23 @@ it("shows the main weekly window by duration and never invents a short window", 
   group.primary = { durationMinutes: 300, usedPercent: 99, resetAt: null };
   expect(render(report)).toContain("5 小时额度");
   expect(codexWeek(report, now).remaining).toBe(98);
+});
+
+it("shortens model and overall token counts but keeps precise totals in the expanded details", () => {
+  const today = sampledAt.slice(0, 10);
+  const models = [73_960_324, 11_788_468, 302_423].map((tokens, index) => ({
+    model: `model-${index}`, tokens, requests: 1, inputTokens: tokens, outputTokens: 0,
+    cacheReadTokens: 0, cacheCreationTokens: 0, actualCost: null, currency: null,
+  }));
+  const html = renderToStaticMarkup(createElement(CodexModelUsage, {
+    today, days: [{ date: today, sampledAt, modelsCurrent: true, modelsCheckedOn: today, models,
+      tokens: 86_051_215, requests: 3, actualCost: null, currency: null }],
+  }));
+  expect(html).toContain('title="86,051,215 Token">8605.1万 Token');
+  for (const [short, exact] of [["7396万", "73,960,324"], ["1178.8万", "11,788,468"], ["30.2万", "302,423"]]) {
+    expect(html).toContain(`title="${exact} Token">${short} Token</b>`);
+    expect(html).toContain(`<dt>总 Token</dt><dd>${exact}</dd>`);
+  }
 });
 
 it("avoids stale, expired, unmatched or insufficient samples", () => {
