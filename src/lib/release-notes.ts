@@ -8,6 +8,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 34,
+    version: "0.1.34",
+    publishedAt: "2026-12-16T15:50:13+08:00",
+    title: "Codex 额度页新增个人模型用量明细",
+    changes: [
+      { title: "查看用过哪些模型", description: "进入「账户与用量 → Codex 额度」，可切换今日、本周和近 8 天，查看各模型的响应次数、Token 总量和占比。自动审核会单独标出。" },
+      { title: "展开查看 Token 分项", description: "点击模型名称查看非缓存输入、缓存输入和输出，或通过「查看历史趋势」打开 Codex 用量分析。明细按北京时间自然日统计，Token 占比不代表周额度扣减比例。" },
+      { title: "套餐显示为 Pro100", description: "原先显示为 Pro Lite 的套餐现统一显示为 Pro100。已有同步数据可直接查看，无需重新配对或升级插件。" },
+    ],
+  },
+  {
     id: 33,
     version: "0.1.33",
     publishedAt: "2026-12-16T15:36:39+08:00",
