@@ -8,6 +8,16 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 35,
+    version: "0.1.35",
+    publishedAt: "2026-12-16T16:04:26+08:00",
+    title: "用量摘要统一用万、亿显示大数字",
+    changes: [
+      { title: "更快读懂 Token 用量", description: "Codex 额度页的本周期用量、模型列表和所选时段合计改用万、亿，最多保留一位小数。展开模型仍可查看精确总数和输入输出分项。" },
+      { title: "统一各处的计数单位", description: "WorkBuddy、DeepSeek Harness、Pi Agent 用量卡片、Gemini 请求数和站点 AI 调用统计也采用相同规则。合计、占比和排行仍按原始数值计算。" },
+    ],
+  },
+  {
     id: 34,
     version: "0.1.34",
     publishedAt: "2026-12-16T15:50:13+08:00",
