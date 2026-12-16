@@ -8,6 +8,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 33,
+    version: "0.1.33",
+    publishedAt: "2026-12-16T15:36:39+08:00",
+    title: "Codex 周额度一目了然，Linux 可直接安装同步插件",
+    changes: [
+      { title: "查看还剩多少额度", description: "打开「账户与用量 → Codex 额度」，即可查看周剩余比例、北京时间重置倒计时和每天可用的参考比例。首页卡片也能直接进入详情。" },
+      { title: "估算整周用量", description: "新版 Linux 插件按官方重置时间统计本周期的响应数和 Token。已用达到 2% 且至少有 10 次有效响应后，页面按当前使用方式粗估整周用量。估算含缓存输入，早期波动较大，仅供参考。" },
+      { title: "在 Linux 上自动同步", description: "Arch Linux x86_64 用户可在「本机同步设置」下载 codex-cost 0.1.2。已配对的插件升级后可继续使用原密钥和定时器。额度和积分仅本人可见，请求数与 Token 计入团队排行。" },
+    ],
+  },
+  {
     id: 32,
     version: "0.1.32",
     publishedAt: "2026-12-16T10:56:19+08:00",
