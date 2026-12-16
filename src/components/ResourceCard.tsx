@@ -67,7 +67,7 @@ function codexWindowLabel(minutes: number | null, fallback: string) {
 function CodexWindows({ snapshot, weeklyReset }: { snapshot: CodexSnapshot | null | undefined; weeklyReset?: WeeklyReset }) {
   const hidden = useAmountsHidden();
   if (!snapshot || !snapshot.limits.length) {
-    return <p className="resource-sub">尚未同步服务器额度。Windows 电脑请直接使用「Codex 本机同步」，本卡片如不需要可在下方归档。</p>;
+    return <p className="resource-sub">尚未同步服务器额度。Linux 或 Windows 电脑可使用「Codex 额度」，本卡片如不需要可在下方归档。</p>;
   }
   const credits = snapshot.credits;
   const creditsNum = Number(credits?.balance);

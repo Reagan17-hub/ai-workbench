@@ -46,7 +46,7 @@ export function describeFeedbackPage(path: string): string {
   if (path === "/") return "总览";
   if (path.startsWith("/ai/quota")) return "共享额度";
   if (path.startsWith("/ai/usage")) return "用量分析";
-  if (path.startsWith("/ai/codex-connector")) return "Codex 本机同步";
+  if (path.startsWith("/ai/codex-connector")) return "Codex 额度";
   if (path.startsWith("/ai")) return "账户额度";
   if (path.startsWith("/finance") || path.startsWith("/subscriptions")) return "订阅与账单";
   if (path.startsWith("/discover/rankings")) return "AI 榜单与比价";

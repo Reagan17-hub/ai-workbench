@@ -15,7 +15,12 @@ const windowSchema = z.strictObject({
 });
 
 export const quotaSchema = z.strictObject({
-  plan: z.literal("plus").nullable(),
+  plan: z.enum(["free", "go", "plus", "pro", "prolite", "promax"]).nullable(),
+  weeklyUsage: z.strictObject({
+    resetAt: timestamp,
+    requests: z.number().int().min(0).max(200_000_000),
+    totalTokens: z.number().int().min(0).max(2_000_000_000_000),
+  }).optional(),
   limits: z.array(z.strictObject({
     id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/i),
     primary: windowSchema.nullable(),

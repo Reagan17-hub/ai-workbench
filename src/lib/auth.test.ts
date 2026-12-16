@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { linuxArchive, linuxSha256 } from "@/lib/codex-week";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -666,6 +667,11 @@ it("isolates Codex snapshots by member and mode and rejects revoked, expired and
   expect((await manage(owner, mint)).status).toBe(403);
   expect((await upload("unused", report)).status).toBe(404);
   vi.stubEnv("AIW_CODEX_CONNECTOR_ENABLED", "true");
+  const linuxPath = "/api/codex-connector/download?platform=linux";
+  expect((await downloadConnector(request(linuxPath))).status).toBe(401);
+  const linux = await downloadConnector(request(linuxPath, { cookie: owner }));
+  expect(linux.headers.get("content-disposition")).toContain(linuxArchive);
+  expect(createHash("sha256").update(Buffer.from(await linux.arrayBuffer())).digest("hex")).toBe(linuxSha256);
   const download = await downloadConnector(request("/api/codex-connector/download", { cookie: owner }));
   expect(download.status).toBe(200);
   expect(download.headers.get("content-disposition")).toContain("ai-workbench-codex-quota.ps1");

@@ -1,0 +1,30 @@
+.list { display: grid; gap: 20px; }
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  padding: clamp(14px, 2.4vw, 28px);
+  box-shadow: var(--card-shadow);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.head, .switcher { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.head { justify-content: space-between; }
+.head span, .settings summary span { color: var(--muted); font-size: 13px; font-weight: 400; }
+.wait { margin-top: 20px; color: var(--muted); }
+.settings { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+.settings summary { font-weight: 600; }
+.settings summary span { display: inline-block; margin-inline-start: 12px; }
+.settings :global(.connector-step) { grid-template-columns: minmax(0, 1fr); }
+.settings :global(.detail-actions) { margin-top: 0; }
+.switcher { margin: 20px 0 12px; }
+.switcher button[aria-pressed=true] { color: var(--cyan); background: var(--accent-soft); border-color: var(--cyan); }
+.feedback {
+  position: sticky;
+  bottom: 78px;
+  margin-top: 14px;
+  padding: 10px;
+  background: var(--accent-soft);
+  color: var(--cyan);
+  border-radius: var(--radius-sm);
+}

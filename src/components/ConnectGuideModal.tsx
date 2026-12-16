@@ -346,7 +346,7 @@ export function ConnectGuideModal({ initialTarget = null, onClose, onSuccess }: 
         : target === "pi"
           ? "接入指引 · Pi Agent 本机用量同步"
           : target === "local_shared"
-          ? "接入指引 · Gemini（个人独享/共享）与 Codex 本机同步"
+          ? "接入指引 · Gemini（个人独享/共享）与 Codex 额度"
           : `接入指引 · ${activeGuide?.title ?? "接入账户"}`;
 
   return (
@@ -837,16 +837,16 @@ export function ConnectGuideModal({ initialTarget = null, onClose, onSuccess }: 
               <div className={styles.cardHead}>
                 <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   <Laptop size={16} style={{ color: "var(--cyan)" }} aria-hidden="true" />
-                  个人 Codex 本机额度同步
+                  个人 Codex 额度
                 </strong>
-                <span className="tag">Windows 一键脚本</span>
+                <span className="tag">Linux / Windows</span>
               </div>
               <p className={styles.itemMuted}>
-                生成一次性上传密钥并下载 PowerShell 配置脚本，即可从本机 Codex 桌面端自动同步 5 小时/周额度窗口，无需把账号密码存到服务器。
+                Linux 使用 codex-cost 插件，Windows 使用 PowerShell 配置程序。同步官方额度和本机用量，随时查看周额度与重置时间。
               </p>
               <div>
                 <Link className="button small" href="/ai/codex-connector" onClick={onClose}>
-                  前往 Codex 本机同步 <ArrowRight size={14} aria-hidden="true" />
+                  前往 Codex 额度 <ArrowRight size={14} aria-hidden="true" />
                 </Link>
               </div>
             </div>
