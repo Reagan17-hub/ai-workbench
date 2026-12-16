@@ -4,13 +4,7 @@ import { amountMask, useAmountsHidden } from "@/components/HomePrivacy";
 import { piReportIsStale, type PiReport } from "@/lib/pi-connector";
 import { dateInTimezone } from "@/lib/time";
 import { ANALYTICS_TIMEZONE } from "@/lib/usage-analytics";
-
-function formatTokens(value: number) {
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
-  return String(value);
-}
+import { formatUsageCount } from "@/lib/usage-format";
 
 function formatUsd(value: number | null) {
   if (value === null || !Number.isFinite(value)) return "—";
@@ -76,7 +70,7 @@ export function PiSnapshot({ report, now, compact = false }: { report: PiReport;
         <dl className="resource-metrics">
           <div>
             <dt>近 {report.summary.windowDays} 天用量</dt>
-            <dd>{formatTokens(totals.tokens)} Tokens · {totals.requests} 次</dd>
+            <dd>{formatUsageCount(totals.tokens)} Tokens · {formatUsageCount(totals.requests)} 次</dd>
           </div>
           <div>
             <dt>本地定价估算花费</dt>
@@ -126,11 +120,11 @@ export function PiSnapshot({ report, now, compact = false }: { report: PiReport;
         </div>
         <div>
           <span className="secondary-text">请求 / Tokens</span>
-          <div><strong>{totals.requests} 次 · {formatTokens(totals.tokens)}</strong></div>
+          <div><strong>{formatUsageCount(totals.requests)} 次 · {formatUsageCount(totals.tokens)}</strong></div>
         </div>
         <div>
           <span className="secondary-text">缓存命中率 / 输出</span>
-          <div><strong>{cacheHitRate} · {formatTokens(totals.output)}</strong></div>
+          <div><strong>{cacheHitRate} · {formatUsageCount(totals.output)}</strong></div>
         </div>
       </div>
       <div className="secondary-text" style={{ fontSize: "0.86rem" }}>
@@ -145,7 +139,7 @@ export function PiSnapshot({ report, now, compact = false }: { report: PiReport;
             <li key={model} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{model}</span>
               <span className="secondary-text" style={{ whiteSpace: "nowrap" }}>
-                {stats.requests} 次 · {formatTokens(stats.tokens)}{stats.hasCost ? ` · 约 ${formatUsd(stats.costUsd)}` : ""}
+                {formatUsageCount(stats.requests)} 次 · {formatUsageCount(stats.tokens)}{stats.hasCost ? ` · 约 ${formatUsd(stats.costUsd)}` : ""}
               </span>
             </li>
           ))}

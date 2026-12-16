@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { formatUsageCount } from "@/lib/usage-format";
 import { formatQuotaTime } from "@/components/CodexQuota";
 import { WeeklyQuotaReset } from "@/components/WeeklyQuotaReset";
 import { useAmountsHidden } from "@/components/HomePrivacy";
@@ -81,7 +82,7 @@ export function SharedQuotaCard({ pool, weeklyResetNow: now }: { pool: HomeShare
         <QuotaWindowBar label="周额度" missingLabel={missingQuotaLabel(pool.collection?.weekly)} window={pool.activeWeekly} cnyRate={pool.cnyRate} isSolo={isSolo} now={now} weekly />
       </div>
       {pool.collection && pool.collection.usage !== "ok" ? <p className="resource-sub">{usageSyncLabel(pool.collection)}</p>
-        : !pool.activeWeekly && pool.myWeeklyRequests > 0 && <p className="resource-sub">用量已同步 · 近 7 天 {pool.myWeeklyRequests.toLocaleString("zh-CN")} 次请求</p>}
+        : !pool.activeWeekly && pool.myWeeklyRequests > 0 && <p className="resource-sub">用量已同步 · 近 7 天 <span title={pool.myWeeklyRequests.toLocaleString("zh-CN")}>{formatUsageCount(pool.myWeeklyRequests)} 次请求</span></p>}
       <div className="resource-footer">
         <span className="resource-status">
           {quotaSyncLabel(pool.lastSyncedAt, pool.tokenActive, now, pool.collection)}{pool.lastSyncedAt && ` · ${formatQuotaTime(pool.lastSyncedAt)}`}

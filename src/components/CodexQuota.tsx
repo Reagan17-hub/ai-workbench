@@ -102,7 +102,10 @@ export function CodexQuota({ report, now, detail = false }: Props & { detail?: b
         }</p>}
         {usage && start !== null && <div className={styles.actual}>
           <span>本机已用 · {shortTime.format(start)} 起</span>
-          <b><span title={`${number.format(usage.totalTokens)} Token`}>{formatUsageCount(usage.totalTokens)} Token</span> · {number.format(usage.requests)} 次响应</b>
+          <b>
+            <span title={`${number.format(usage.totalTokens)} Token`}>{formatUsageCount(usage.totalTokens)} Token</span> ·{" "}
+            <span title={number.format(usage.requests)}>{formatUsageCount(usage.requests)} 次响应</span>
+          </b>
         </div>}
       </section>
     </div>

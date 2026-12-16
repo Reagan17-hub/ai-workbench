@@ -32,6 +32,7 @@ import { LEADERBOARD_CATEGORIES, LEADERBOARD_CATEGORY_META, type BoardStatus, ty
 import { BoardDetails } from "@/components/RadarDetails";
 import type { FeedbackCounts, FeedbackRecord } from "@/lib/feedback";
 import type { SurveyListResponse } from "@/lib/survey";
+import { formatUsageCount } from "@/lib/usage-format";
 import { SITE_AI_PRESETS, type SiteAiPreset } from "@/lib/site-ai-presets";
 import styles from "@/app/(workbench)/discover/discover.module.css";
 
@@ -391,13 +392,15 @@ function SiteAiConfigCard({
         <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--line)", display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
           <div className={styles.metaRow}>
             <span className="secondary-text"><strong>今日全站调用（{today.date}）：</strong></span>
-            <span className="tag cyan">{today.totalCalls} 次</span>
-            <span className="tag">输入 {today.inputTokens.toLocaleString()} / 输出 {today.outputTokens.toLocaleString()} Tokens</span>
+            <span className="tag cyan" title={today.totalCalls.toLocaleString("zh-CN")}>{formatUsageCount(today.totalCalls)} 次</span>
+            <span className="tag" title={`输入 ${today.inputTokens.toLocaleString("zh-CN")} / 输出 ${today.outputTokens.toLocaleString("zh-CN")} Tokens`}>
+              输入 {formatUsageCount(today.inputTokens)} / 输出 {formatUsageCount(today.outputTokens)} Tokens
+            </span>
           </div>
           <div className={styles.metaRow}>
             {Object.entries(today.byFeature).map(([key, stat]) => (
-              <span className="tag" key={key}>
-                {featureLabels[key] ?? key} {stat.calls} 次
+              <span className="tag" key={key} title={stat.calls.toLocaleString("zh-CN")}>
+                {featureLabels[key] ?? key} {formatUsageCount(stat.calls)} 次
               </span>
             ))}
           </div>
