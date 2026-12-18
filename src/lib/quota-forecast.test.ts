@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildQuotaForecastChart,
   computeQuotaForecast,
   cycleFromDurationMinutes,
   DAY_MS,
+  formatCycleAxisDate,
   formatEarlyByDays,
   formatExhaustDate,
   formatProjectedPercent,
@@ -472,5 +474,103 @@ describe("quota-forecast", () => {
     expect(formatExhaustDate(tomorrowMs, nowMs, "detail")).toBe("明天（12/18）");
     expect(formatExhaustDate(futureMs, nowMs, "compact")).toBe("12/22");
     expect(formatExhaustDate(futureMs, nowMs, "detail")).toBe("12月22日");
+    expect(formatCycleAxisDate(futureMs)).toBe("12/22");
+  });
+
+  it("computes burn-up chart geometry accurately across safe, exceed, exhaustPassed, exhausted, idle, and jitter states", () => {
+    const startMs = Date.parse("2026-12-17T00:00:00+08:00");
+    const resetMs = startMs + 7 * DAY_MS;
+
+    // Safe: day 2 at 15% -> projected 52.5% at right edge, no danger zone
+    const safe = computeQuotaForecast({
+      usedPercent: 15,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 2 * DAY_MS),
+      now: startMs + 2 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    })!;
+    const safeChart = buildQuotaForecastChart(safe);
+    expect(safeChart.sampleX).toBeCloseTo(2 / 7, 5);
+    expect(safeChart.sampleY).toBe(15);
+    expect(safeChart.hasProjection).toBe(true);
+    expect(safeChart.targetX).toBe(1);
+    expect(safeChart.targetY).toBeCloseTo(52.5, 4);
+    expect(safeChart.dangerStartX).toBeNull();
+    expect(safeChart.startDateLabel).toBe("12/17");
+    expect(safeChart.sampleDateLabel).toBe("12/19");
+    expect(safeChart.resetDateLabel).toBe("12/24");
+
+    // Exceed: day 2 at 40% -> projected 140%, hits 100% at day 5 (5/7)
+    const exceed = computeQuotaForecast({
+      usedPercent: 40,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 2 * DAY_MS),
+      now: startMs + 2 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    })!;
+    const exceedChart = buildQuotaForecastChart(exceed);
+    expect(exceedChart.sampleX).toBeCloseTo(2 / 7, 5);
+    expect(exceedChart.sampleY).toBe(40);
+    expect(exceedChart.hasProjection).toBe(true);
+    expect(exceedChart.targetX).toBeCloseTo(5 / 7, 5);
+    expect(exceedChart.targetY).toBe(100);
+    expect(exceedChart.dangerStartX).toBeCloseTo(5 / 7, 5);
+
+    // Exhaust passed: sampled day 3 at 95%, checked 6h later -> hits 100% at 3 / 0.95 = 3.1579d
+    const passed = computeQuotaForecast({
+      usedPercent: 95,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 3 * DAY_MS),
+      now: startMs + 3 * DAY_MS + 6 * HOUR_MS,
+      cycle: WEEKLY_CYCLE,
+    })!;
+    const passedChart = buildQuotaForecastChart(passed);
+    expect(passed.exhaustPassed).toBe(true);
+    expect(passedChart.hasProjection).toBe(true);
+    expect(passedChart.targetX).toBeCloseTo((3 / 0.95) / 7, 5);
+    expect(passedChart.targetX).toBeGreaterThan(passedChart.sampleX);
+    expect(passedChart.targetY).toBe(100);
+    expect(passedChart.dangerStartX).toBeCloseTo(passedChart.targetX, 5);
+
+    // Exhausted: day 3 at 100% -> no projection, danger zone from 3/7..1
+    const exhausted = computeQuotaForecast({
+      usedPercent: 100,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 3 * DAY_MS),
+      now: startMs + 3 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    })!;
+    const exhaustedChart = buildQuotaForecastChart(exhausted);
+    expect(exhaustedChart.hasProjection).toBe(false);
+    expect(exhaustedChart.sampleY).toBe(100);
+    expect(exhaustedChart.dangerStartX).toBeCloseTo(3 / 7, 5);
+
+    // Idle: day 2 at 0% -> flat projection at 0%, no danger zone
+    const idle = computeQuotaForecast({
+      usedPercent: 0,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 2 * DAY_MS),
+      now: startMs + 2 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    })!;
+    const idleChart = buildQuotaForecastChart(idle);
+    expect(idleChart.sampleY).toBe(0);
+    expect(idleChart.targetX).toBe(1);
+    expect(idleChart.targetY).toBe(0);
+    expect(idleChart.dangerStartX).toBeNull();
+
+    // Reset jitter before inferred start (sampledAt 1h before startMs): sampleX clamps to 0 cleanly
+    const jittered = computeQuotaForecast({
+      usedPercent: 10,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs - HOUR_MS),
+      now: startMs - HOUR_MS,
+      cycle: WEEKLY_CYCLE,
+    })!;
+    const jitterChart = buildQuotaForecastChart(jittered);
+    expect(jitterChart.sampleX).toBe(0);
+    expect(jitterChart.sampleY).toBe(10);
+    expect(jitterChart.targetX).toBe(1);
+    expect(jitterChart.targetY).toBeCloseTo(70, 4);
   });
 });
