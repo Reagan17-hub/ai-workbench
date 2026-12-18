@@ -8,7 +8,9 @@ import { ClientPage, apiRequest, useApi } from "@/components/ClientPage";
 import { ConnectGuideModal } from "@/components/ConnectGuideModal";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { Modal } from "@/components/Modal";
+import { QuotaForecast } from "@/components/QuotaForecast";
 import { ResourceBoard } from "@/components/ResourceBoard";
+import { accountPlanForecasts } from "@/components/ResourceCard";
 import { Sub2ApiDetails } from "@/components/Sub2ApiUsage";
 import { UsageTrend } from "@/components/UsageTrend";
 import { useAccountRefresh } from "@/components/useAccountRefresh";
@@ -152,7 +154,21 @@ function AiPageInner() {
     </WorkspaceHeader>
     {accounts.error && <div className="notice page-error" role="alert">{accounts.error} <button className="button small" onClick={() => void accounts.refresh()}>重新读取</button></div>}
     <div className="page-grid">
-      <ResourceBoard key={accounts.data.workspaceId} data={accounts.data} refresh={accounts.refresh} onRefresh={refreshAccount} refreshing={refreshing} now={now} details={(account) => <>
+      <ResourceBoard key={accounts.data.workspaceId} data={accounts.data} refresh={accounts.refresh} onRefresh={refreshAccount} refreshing={refreshing} now={now} details={(account) => {
+        const planForecasts = accountPlanForecasts(account, now);
+        return <>
+        {planForecasts.length > 0 && (
+          <div className="quota-forecast-stack">
+            {planForecasts.map((item) => (
+              <QuotaForecast
+                key={item.key}
+                forecast={item.forecast}
+                variant="detail"
+                windowLabel={item.windowLabel}
+              />
+            ))}
+          </div>
+        )}
         {account.adapter === "sub2api" ? <Sub2ApiDetails usage={account.sub2apiUsage} /> : account.adapter !== "glmcoding" && account.adapter !== "codex" && <div className="trend-wrap"><div className="trend-heading">最近 7 日消耗</div><UsageTrend accountId={account.id} quotaPerUnit={account.quotaPerUnit} currency={account.currency} updatedAt={account.usage?.updatedAt} /></div>}
         {account.adapter === "codex" && <>
           <p className="secondary">在运行工作台的服务器上完成设备授权。将命令里的 <code>用户名</code> 换成你的工作台登录名。</p>
@@ -174,7 +190,8 @@ function AiPageInner() {
             {account.adapter !== "sub2api" && account.adapter !== "glmcoding" && account.adapter !== "codex" && <button className="button small" onClick={() => { setFormError(""); setManualAccount(account); setManualForm({ consumedQuota: account.usage?.consumedQuota?.toString() || "", balanceQuota: account.usage?.balanceQuota?.toString() || "", remainingQuota: account.usage?.planRemainingQuota?.toString() || "" }); }} title="手动修正额度">手动额度</button>}
             <button className="button small" onClick={() => editAccount(account)}><Pencil size={13} />编辑</button><button className="button small danger" onClick={() => void removeAccount(account)}><Trash2 size={13} />归档</button>
           </div>
-      </>}>
+        </>;
+      }}>
       {accounts.loading ? <div className="empty empty-line" role="status">正在读取账户…</div> : !accounts.error && (
         <div className={discoverStyles.leadBar} style={{ padding: "22px 24px" }}>
           <div className={discoverStyles.leadCopy}>

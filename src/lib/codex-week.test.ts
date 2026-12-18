@@ -80,3 +80,34 @@ it("supports older reports without treating daily usage as weekly or accepting p
   expect(quotaReportSchema.safeParse({ ...report, quota: { ...quota, weeklyUsage: { ...quota.weeklyUsage, email: "bad" } } }).success).toBe(false);
   expect(quotaReportSchema.safeParse({ ...report, quota: { ...quota, plan: "unknown" } }).success).toBe(false);
 });
+
+it("renders trend forecasts for main weekly and custom multi-day windows while excluding 5h windows", () => {
+  const report = fixture(20);
+  report.quota.limits = [
+    {
+      id: "codex",
+      primary: { usedPercent: 80, durationMinutes: 300, resetAt: "2026-12-16T10:00:00.000Z" },
+      secondary: { usedPercent: 20, durationMinutes: 10080, resetAt },
+    },
+    {
+      id: "spark",
+      primary: { usedPercent: 40, durationMinutes: 20160, resetAt: "2026-12-26T07:00:00.000Z" },
+      secondary: null,
+    },
+  ];
+
+  // Compact card view: weekly (140%) + 14-day (140%) rendered, 5h skipped (exactly 2 compact blocks)
+  const cardHtml = renderToStaticMarkup(createElement(CodexQuota, { report, now, detail: false }));
+  expect(cardHtml.match(/class="quota-forecast /g)).toHaveLength(2);
+  expect(cardHtml).toContain("7天预计 140%");
+  expect(cardHtml).toContain("14天预计 140%");
+  expect(cardHtml).toContain("5 小时额度");
+
+  // Detail view: main weekly AND custom 14-day window in `others` render detail forecasts, 5h skipped
+  const detailHtml = render(report);
+  expect(detailHtml.match(/class="quota-forecast-detail /g)).toHaveLength(2);
+  expect(detailHtml).toContain("7 天预计用 140%");
+  expect(detailHtml).toContain("spark · 14 天额度 · 趋势预测");
+  expect(detailHtml).toContain("14 天预计用 140%");
+  expect(detailHtml).toContain("当前日均");
+});

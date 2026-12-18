@@ -336,6 +336,7 @@ export interface HomeSharedQuotaSummary {
     resetEstimated?: boolean;
     remainingPercent: number;
     usedPercent: number;
+    cycleStartAt?: string | null;
     resetAt: string;
     sampledAt: string | null;
     mySharePercent: number | null;
@@ -348,6 +349,7 @@ export interface HomeSharedQuotaSummary {
     resetEstimated?: boolean;
     remainingPercent: number;
     usedPercent: number;
+    cycleStartAt?: string | null;
     resetAt: string;
     sampledAt: string | null;
     mySharePercent: number | null;
