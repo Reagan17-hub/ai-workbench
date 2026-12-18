@@ -345,3 +345,101 @@ export function formatExhaustDate(
   }
   return style === "detail" ? `${em}月${ed}日` : `${em}/${ed}`;
 }
+
+export function formatCycleAxisDate(ms: number): string {
+  const [, month, day] = dateInTimezone(new Date(ms), BEIJING_TZ).split("-").map(Number);
+  return `${month}/${day}`;
+}
+
+export interface QuotaForecastChartGeometry {
+  /** Sample point X fraction in [0, 1] along [cycleStartMs, resetAtMs] */
+  sampleX: number;
+  /** Sample point Y percent in [0, 100] */
+  sampleY: number;
+  /** Whether to draw the dashed forecast trajectory from sample -> target */
+  hasProjection: boolean;
+  /** Forecast target X fraction in [sampleX, 1] (exhaust point if willExceed, else 1) */
+  targetX: number;
+  /** Forecast target Y percent in [0, 100] (100 if willExceed, else clamped projectedEndPercent) */
+  targetY: number;
+  /** Start X fraction of the red exhausted/exceeded tail zone, or null if none */
+  dangerStartX: number | null;
+  startDateLabel: string;
+  sampleDateLabel: string;
+  resetDateLabel: string;
+}
+
+function clamp(min: number, max: number, value: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function buildQuotaForecastChart(forecast: QuotaForecast): QuotaForecastChartGeometry {
+  const totalDurationMs = Math.max(1, forecast.resetAtMs - forecast.cycleStartMs);
+  const sampleX = clamp(0, 1, forecast.timeProgressPercent / 100);
+  const sampleY = clamp(0, 100, forecast.usedPercent);
+
+  const startDateLabel = formatCycleAxisDate(forecast.cycleStartMs);
+  const sampleDateLabel = formatCycleAxisDate(forecast.sampledAtMs);
+  const resetDateLabel = formatCycleAxisDate(forecast.resetAtMs);
+
+  if (forecast.status === "exhausted") {
+    return {
+      sampleX,
+      sampleY: 100,
+      hasProjection: false,
+      targetX: sampleX,
+      targetY: 100,
+      dangerStartX: sampleX < 1 ? sampleX : null,
+      startDateLabel,
+      sampleDateLabel,
+      resetDateLabel,
+    };
+  }
+
+  if (forecast.status === "idle") {
+    return {
+      sampleX,
+      sampleY: 0,
+      hasProjection: sampleX < 1,
+      targetX: 1,
+      targetY: 0,
+      dangerStartX: null,
+      startDateLabel,
+      sampleDateLabel,
+      resetDateLabel,
+    };
+  }
+
+  if (forecast.willExceed) {
+    const rawExhaustX = forecast.exhaustAtMs !== null
+      ? (forecast.exhaustAtMs - forecast.cycleStartMs) / totalDurationMs
+      : forecast.projectedEndPercent > 0
+        ? 100 / forecast.projectedEndPercent
+        : sampleX;
+    const targetX = clamp(sampleX, 1, rawExhaustX);
+    return {
+      sampleX,
+      sampleY,
+      hasProjection: targetX > sampleX,
+      targetX,
+      targetY: 100,
+      dangerStartX: targetX < 1 ? targetX : null,
+      startDateLabel,
+      sampleDateLabel,
+      resetDateLabel,
+    };
+  }
+
+  const targetY = clamp(0, 100, forecast.projectedEndPercent);
+  return {
+    sampleX,
+    sampleY,
+    hasProjection: sampleX < 1,
+    targetX: 1,
+    targetY,
+    dangerStartX: null,
+    startDateLabel,
+    sampleDateLabel,
+    resetDateLabel,
+  };
+}

@@ -33,15 +33,25 @@ describe("QuotaForecast component", () => {
     const compactSafe = render({ forecast: safe, variant: "compact" });
     expect(compactSafe).toContain("7天预计 70%");
     expect(compactSafe).toContain("不会超额 · 首日");
+    expect(compactSafe).toContain("qf-mini");
+    expect(compactSafe).toContain("qf-actual-line");
+    expect(compactSafe).toContain("qf-forecast-line");
+    expect(compactSafe).not.toContain("qf-danger-zone");
 
     const detailSafe = render({ forecast: safe, variant: "detail", windowLabel: "周额度" });
     expect(detailSafe).toContain("周额度 · 趋势预测");
     expect(detailSafe).toContain("不会超额");
     expect(detailSafe).toContain("首日推算");
     expect(detailSafe).toContain("按当前节奏（日均 10%），7 天预计用 70%，不会超额，预计结余约 30%。");
+    expect(detailSafe).toContain("当前日均");
+    expect(detailSafe).toContain("均匀基准");
     expect(detailSafe).toContain("采样时剩余可用");
-    expect(detailSafe).toContain("采样时进度");
-    expect(detailSafe).toContain("已用额度");
+    expect(detailSafe).toContain("qf-chart");
+    expect(detailSafe).toContain('aria-label="额度使用趋势曲线（12/17 至 12/24 重置）：采样时进度 4.8%，已用 10% → 预计 70%"');
+    expect(detailSafe).toContain('class="qf-legend-readout safe">已用 10% → 预计 70%</span>');
+    expect(detailSafe).toContain("均匀线");
+    expect(detailSafe).toContain("12/24 重置");
+    expect(detailSafe).not.toContain("qf-xaxis-exceed");
 
     const tight = computeQuotaForecast({
       usedPercent: 54,
@@ -70,10 +80,27 @@ describe("QuotaForecast component", () => {
     const compactExceed = render({ forecast: exceed, variant: "compact" });
     expect(compactExceed).toContain("7天预计 140%");
     expect(compactExceed).toContain("预计 12/22（第5天）超额");
+    expect(compactExceed).toContain("qf-danger-zone");
+    expect(compactExceed).toContain("qf-dot-exceed");
 
     const detailExceed = render({ forecast: exceed, variant: "detail" });
     expect(detailExceed).toContain("预计超额");
     expect(detailExceed).toContain("按当前节奏（日均 20%），7 天预计用 140%，预计 12月22日（第 5 天）超出额度，比重置提前约 2 天。");
+    expect(detailExceed).toContain('class="qf-legend-readout exceed">已用 20% → 12/22 达 100%</span>');
+    expect(detailExceed).toContain('class="qf-xaxis-exceed"');
+    expect(detailExceed).toContain("qf-danger-zone");
+
+    // Day 1 at 60% (exhaust day 1.67, targetX < 0.28): omits middle X-axis tick near start edge to prevent crowding
+    const rapidExceed = computeQuotaForecast({
+      usedPercent: 60,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + DAY_MS),
+      now: startMs + DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    });
+    const detailRapid = render({ forecast: rapidExceed, variant: "detail" });
+    expect(detailRapid).toContain('class="qf-legend-readout exceed">已用 60% → 今天 16:00 达 100%</span>');
+    expect(detailRapid).not.toContain("qf-xaxis-exceed");
 
     const sharedDetail = render({ forecast: exceed, variant: "detail", scopeLabel: "整池" });
     expect(sharedDetail).toContain("按整池当前节奏（日均 20%），7 天预计用 140%");
@@ -124,6 +151,8 @@ describe("QuotaForecast component", () => {
     const detailIdle = render({ forecast: idle, variant: "detail" });
     expect(detailIdle).toContain("暂未消耗");
     expect(detailIdle).toContain("本周期暂未消耗");
+    expect(detailIdle).toContain("qf-chart");
+    expect(detailIdle).toContain("当前 0%");
 
     const exhausted = computeQuotaForecast({
       usedPercent: 100,
@@ -132,10 +161,66 @@ describe("QuotaForecast component", () => {
       now: startMs + 2 * DAY_MS,
       cycle: WEEKLY_CYCLE,
     });
-    expect(render({ forecast: exhausted, variant: "compact" })).toContain("本周期已用尽");
+    const compactExhausted = render({ forecast: exhausted, variant: "compact" });
+    expect(compactExhausted).toContain("本周期已用尽");
+    expect(compactExhausted).toContain("qf-danger-zone");
     const detailExhausted = render({ forecast: exhausted, variant: "detail", scopeLabel: "整池" });
     expect(detailExhausted).toContain("已用尽");
     expect(detailExhausted).toContain("整池本周期额度已用尽");
+    expect(detailExhausted).toContain('class="qf-legend-readout exhausted">已用 100%</span>');
+
+    // Near-reset sample where rounded target dot coincides with sample dot: omit target dot so current dot stays visible
+    const nearReset = computeQuotaForecast({
+      usedPercent: 70,
+      resetAt: iso(resetMs),
+      sampledAt: iso(resetMs - 60_000),
+      now: resetMs - 60_000,
+      cycle: WEEKLY_CYCLE,
+    });
+    const detailNearReset = render({ forecast: nearReset, variant: "detail" });
+    expect(detailNearReset).toContain("qf-dot-current safe");
+    expect(detailNearReset).not.toContain("qf-dot-target");
+
+    // Multi-instance render in one tree: each chart gets a unique status-prefixed gradient ID matched by its fill url()
+    const multiSafe = computeQuotaForecast({
+      usedPercent: 10,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 2 * DAY_MS),
+      now: startMs + 2 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    });
+    const multiTight = computeQuotaForecast({
+      usedPercent: 54,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 4 * DAY_MS),
+      now: startMs + 4 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    });
+    const multiExceed = computeQuotaForecast({
+      usedPercent: 40,
+      resetAt: iso(resetMs),
+      sampledAt: iso(startMs + 2 * DAY_MS),
+      now: startMs + 2 * DAY_MS,
+      cycle: WEEKLY_CYCLE,
+    });
+    const multiHtml = renderToStaticMarkup(
+      createElement(
+        "div",
+        null,
+        createElement(QuotaForecast, { forecast: multiSafe, variant: "detail" }),
+        createElement(QuotaForecast, { forecast: multiTight, variant: "detail" }),
+        createElement(QuotaForecast, { forecast: multiExceed, variant: "detail" }),
+      ),
+    );
+    const areaIds = [...multiHtml.matchAll(/linearGradient id="(qf-area-[^"]+)"/g)].map((m) => m[1]);
+    expect(areaIds).toHaveLength(3);
+    expect(new Set(areaIds).size).toBe(3);
+    expect(areaIds.some((id) => id.startsWith("qf-area-safe-"))).toBe(true);
+    expect(areaIds.some((id) => id.startsWith("qf-area-tight-"))).toBe(true);
+    expect(areaIds.some((id) => id.startsWith("qf-area-exceed-"))).toBe(true);
+    for (const id of areaIds) {
+      expect(multiHtml).toContain(`fill="url(#${id})"`);
+    }
   });
 
   it("extracts multi-day plan forecasts for GLM, OpenCode Go, and Codex while skipping 5h and stale/error accounts", () => {
