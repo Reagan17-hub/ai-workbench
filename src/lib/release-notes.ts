@@ -8,6 +8,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 36,
+    version: "0.1.36",
+    publishedAt: "2026-12-18T08:41:04+08:00",
+    title: "多日套餐新增额度使用趋势预测",
+    changes: [
+      { title: "预估周期总用量与预计耗尽时间", description: "周额度、月额度及自定义多日套餐会按当前使用节奏推算本周期结束时的预计占比；若按当前速度会超出 100%，会标出预计耗尽日期和提前天数。" },
+      { title: "覆盖全站多类套餐与详情对比", description: "GLM Coding Plan、OpenCode Go、Codex 个人及服务端额度、Gemini 共享额度周窗口均已接入。卡片展示简明结论，展开详情或进入额度页可查看当前日均、均匀基准、采样时剩余可用及进度对比条。" },
+      { title: "自动跳过短窗并保护数据边界", description: "5 小时等不足 1 天的短周期窗口不显示趋势预测；周期首日会标注「首日推算」，遇到过期快照或重置时间待校准时自动隐藏预测，避免误导。" },
+    ],
+  },
+  {
     id: 35,
     version: "0.1.35",
     publishedAt: "2026-12-16T16:04:26+08:00",

@@ -2,9 +2,17 @@ import { ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Account, AdapterName, CodexSnapshot, GlmCodingSnapshot } from "@/lib/types";
 import { Sub2ApiUsage } from "@/components/Sub2ApiUsage";
+import { QuotaForecast } from "@/components/QuotaForecast";
 import { WeeklyQuotaReset } from "@/components/WeeklyQuotaReset";
 import { amountMask, useAmountsHidden } from "@/components/HomePrivacy";
 import { planLabel } from "@/lib/codex-week";
+import {
+  computeQuotaForecast,
+  cycleFromDurationMinutes,
+  MONTHLY_CYCLE,
+  WEEKLY_CYCLE,
+  type QuotaForecast as QuotaForecastData,
+} from "@/lib/quota-forecast";
 import { accountSample } from "@/lib/resources";
 
 export const adapterLabels: Record<AdapterName, string> = { sub2api: "Sub2API", glmcoding: "GLM Coding Plan", opencodego: "OpenCode Go", newapi: "New API", oneapi: "One API", manual: "手动", codex: "ChatGPT · Codex", deepseek: "DeepSeek 官方" };
@@ -27,8 +35,98 @@ function formatReset(iso: string | null): string {
 
 type WeeklyReset = { now: number; sampledAt: string | null };
 
-function PlanBar({ label, remaining, resetAt, valueLabel, detailedReset = false, weeklyReset }: {
-  label: string; remaining: number | null; resetAt: string | null; valueLabel?: string; detailedReset?: boolean; weeklyReset?: WeeklyReset;
+export interface AccountPlanForecast {
+  key: string;
+  windowLabel: string;
+  forecast: QuotaForecastData;
+}
+
+function usedFromRemaining(remaining: number | null | undefined): number | null {
+  return remaining == null || !Number.isFinite(remaining) ? null : 100 - remaining;
+}
+
+function glmMcpUsedPercent(mcp: GlmCodingSnapshot["mcp"] | undefined): number | null {
+  if (!mcp) return null;
+  if (mcp.total != null && mcp.total > 0) {
+    if (mcp.used != null && Number.isFinite(mcp.used)) return (mcp.used / mcp.total) * 100;
+    if (mcp.remaining != null && Number.isFinite(mcp.remaining)) return ((mcp.total - mcp.remaining) / mcp.total) * 100;
+  }
+  return mcp.usedPercent ?? null;
+}
+
+function freshAccountSampledAt(account: Account): string | null {
+  const sample = accountSample(account);
+  const syncStatus = sample?.status;
+  if (syncStatus === "error" || syncStatus === "stale") return null;
+  const sampledAt = sample && "sampledAt" in sample ? sample.sampledAt : account.usage?.updatedAt;
+  return sampledAt ?? null;
+}
+
+export function accountPlanForecasts(account: Account, now: number): AccountPlanForecast[] {
+  const sampledAt = freshAccountSampledAt(account);
+  if (!sampledAt) return [];
+
+  const results: AccountPlanForecast[] = [];
+  const push = (key: string, windowLabel: string, forecast: QuotaForecastData | null) => {
+    if (forecast) results.push({ key, windowLabel, forecast });
+  };
+
+  if (account.adapter === "glmcoding") {
+    const snapshot = account.glmCodingUsage?.snapshot;
+    push("glm-weekly", "周额度", computeQuotaForecast({
+      usedPercent: snapshot?.weekly?.usedPercent,
+      resetAt: snapshot?.weekly?.resetAt,
+      sampledAt,
+      now,
+      cycle: WEEKLY_CYCLE,
+    }));
+    push("glm-mcp", "MCP 额度", computeQuotaForecast({
+      usedPercent: glmMcpUsedPercent(snapshot?.mcp),
+      resetAt: snapshot?.mcp?.resetAt,
+      sampledAt,
+      now,
+      cycle: MONTHLY_CYCLE,
+    }));
+  } else if (account.adapter === "opencodego" && account.usage?.source !== "manual") {
+    const usage = account.usage;
+    push("opencodego-weekly", "本周额度", computeQuotaForecast({
+      usedPercent: usage?.weeklyPercent,
+      resetAt: usage?.weeklyResetAt,
+      sampledAt,
+      now,
+      cycle: WEEKLY_CYCLE,
+    }));
+    push("opencodego-monthly", "本月额度", computeQuotaForecast({
+      usedPercent: usedFromRemaining(usage?.planRemainingQuota),
+      resetAt: usage?.planResetAt,
+      sampledAt,
+      now,
+      cycle: MONTHLY_CYCLE,
+    }));
+  } else if (account.adapter === "codex" && account.codexUsage?.snapshot?.limits.length) {
+    for (const { id, name, primary, secondary } of account.codexUsage.snapshot.limits) {
+      [primary, secondary].forEach((window, index) => {
+        if (!window) return;
+        const cycle = cycleFromDurationMinutes(window.durationMinutes);
+        if (!cycle) return;
+        const baseLabel = codexWindowLabel(window.durationMinutes, index === 0 ? "主要额度窗口" : "次要额度窗口");
+        const windowLabel = id === "codex" ? baseLabel : `${name ?? id} · ${baseLabel}`;
+        push(`codex-${id}-${index}`, windowLabel, computeQuotaForecast({
+          usedPercent: window.usedPercent,
+          resetAt: window.resetAt,
+          sampledAt,
+          now,
+          cycle,
+        }));
+      });
+    }
+  }
+
+  return results;
+}
+
+function PlanBar({ label, remaining, resetAt, valueLabel, detailedReset = false, weeklyReset, forecast }: {
+  label: string; remaining: number | null; resetAt: string | null; valueLabel?: string; detailedReset?: boolean; weeklyReset?: WeeklyReset; forecast?: QuotaForecastData | null;
 }) {
   const tone = remaining == null ? "" : remaining <= 10 ? " critical" : remaining <= 30 ? " warning" : "";
   const resetLabel = resetAt && detailedReset
@@ -39,6 +137,7 @@ function PlanBar({ label, remaining, resetAt, valueLabel, detailedReset = false,
     {remaining !== null && <div className="plan-bar" aria-hidden="true"><div className={`plan-bar-fill${tone}`} style={{ width: `${Math.min(100, remaining)}%` }} /></div>}
     {weeklyReset ? <WeeklyQuotaReset resetAt={resetAt} remaining={remaining} {...weeklyReset} />
       : resetAt && <time className="plan-row-foot" dateTime={resetAt}>{resetLabel}</time>}
+    {forecast && <QuotaForecast forecast={forecast} variant="compact" />}
   </div>;
 }
 
@@ -50,10 +149,24 @@ function GlmWindows({ snapshot, weeklyReset }: { snapshot: GlmCodingSnapshot | n
   const { fiveHour, weekly, mcp } = snapshot ?? {};
   const remaining = mcp?.remaining != null && mcp.total != null && mcp.total > 0 ? mcp.remaining / mcp.total * 100 : remainingPercent(mcp?.usedPercent);
   const mcpLabel = mcp?.remaining == null ? undefined : `剩 ${mcp.remaining.toLocaleString("zh-CN")}${mcp.total == null ? "" : ` / ${mcp.total.toLocaleString("zh-CN")}`} 次`;
+  const weeklyForecast = weeklyReset ? computeQuotaForecast({
+    usedPercent: weekly?.usedPercent,
+    resetAt: weekly?.resetAt,
+    sampledAt: weeklyReset.sampledAt,
+    now: weeklyReset.now,
+    cycle: WEEKLY_CYCLE,
+  }) : null;
+  const mcpForecast = weeklyReset ? computeQuotaForecast({
+    usedPercent: glmMcpUsedPercent(mcp),
+    resetAt: mcp?.resetAt,
+    sampledAt: weeklyReset.sampledAt,
+    now: weeklyReset.now,
+    cycle: MONTHLY_CYCLE,
+  }) : null;
   return <div className="resource-windows">
     <PlanBar detailedReset label="5 小时额度" remaining={remainingPercent(fiveHour?.usedPercent)} resetAt={fiveHour?.resetAt ?? null} valueLabel={snapshot && !fiveHour ? "未返回" : undefined} />
-    <PlanBar detailedReset label="周额度" remaining={remainingPercent(weekly?.usedPercent)} resetAt={weekly?.resetAt ?? null} valueLabel={snapshot && !weekly ? "未返回" : undefined} weeklyReset={weeklyReset} />
-    <PlanBar detailedReset label="MCP 额度" remaining={remaining} resetAt={mcp?.resetAt ?? null} valueLabel={mcpLabel ?? (snapshot && !mcp ? "未返回" : undefined)} />
+    <PlanBar detailedReset label="周额度" remaining={remainingPercent(weekly?.usedPercent)} resetAt={weekly?.resetAt ?? null} valueLabel={snapshot && !weekly ? "未返回" : undefined} weeklyReset={weeklyReset} forecast={weeklyForecast} />
+    <PlanBar detailedReset label="MCP 额度" remaining={remaining} resetAt={mcp?.resetAt ?? null} valueLabel={mcpLabel ?? (snapshot && !mcp ? "未返回" : undefined)} forecast={mcpForecast} />
   </div>;
 }
 
@@ -78,10 +191,22 @@ function CodexWindows({ snapshot, weeklyReset }: { snapshot: CodexSnapshot | nul
     {snapshot.limits.map(({ id, name, primary, secondary }) => <div key={id} className="codex-quota-group">
       {id !== "codex" && <div className="resource-sub">{name ?? id}</div>}
       <div className="resource-windows">
-        {[primary, secondary].map((window, index) => window && <PlanBar key={index} detailedReset
-          label={codexWindowLabel(window.durationMinutes, index === 0 ? "主要额度窗口" : "次要额度窗口")}
-          remaining={remainingPercent(window.usedPercent)} resetAt={window.resetAt}
-          weeklyReset={window.durationMinutes === 10_080 ? weeklyReset : undefined} />)}
+        {[primary, secondary].map((window, index) => {
+          if (!window) return null;
+          const cycle = cycleFromDurationMinutes(window.durationMinutes);
+          const forecast = weeklyReset && cycle ? computeQuotaForecast({
+            usedPercent: window.usedPercent,
+            resetAt: window.resetAt,
+            sampledAt: weeklyReset.sampledAt,
+            now: weeklyReset.now,
+            cycle,
+          }) : null;
+          return <PlanBar key={index} detailedReset
+            label={codexWindowLabel(window.durationMinutes, index === 0 ? "主要额度窗口" : "次要额度窗口")}
+            remaining={remainingPercent(window.usedPercent)} resetAt={window.resetAt}
+            weeklyReset={window.durationMinutes === 10_080 ? weeklyReset : undefined}
+            forecast={forecast} />;
+        })}
       </div>
     </div>)}
     {showCredits && !hidden && <dl className="resource-metrics"><div><dt>ChatGPT 用量积分</dt><dd>{balance}</dd></div></dl>}
@@ -108,7 +233,21 @@ export function ResourceCard({ account, onRefresh, refreshing = false, balanceOn
   const status = syncStatus === "error" ? "error" : syncStatus === "stale" || syncStatus === "partial" ? "stale" : "";
   const statusLabel = status === "error" ? "同步失败" : status === "stale" ? "数据不完整" : usage?.source === "manual" ? "手动录入" : usage?.source === "estimate" ? "估算" : syncStatus ? "更新于" : "等待同步";
   const sampledAt = sample && "sampledAt" in sample ? sample.sampledAt : usage?.updatedAt;
-  const weeklyReset = weeklyResetNow === undefined ? undefined : { now: weeklyResetNow, sampledAt: status === "error" || syncStatus === "stale" ? null : sampledAt ?? null };
+  const weeklyReset = weeklyResetNow === undefined ? undefined : { now: weeklyResetNow, sampledAt: freshAccountSampledAt(account) };
+  const opencodeWeeklyForecast = isPlanWindow && weeklyReset ? computeQuotaForecast({
+    usedPercent: usage?.weeklyPercent,
+    resetAt: usage?.weeklyResetAt,
+    sampledAt: weeklyReset.sampledAt,
+    now: weeklyReset.now,
+    cycle: WEEKLY_CYCLE,
+  }) : null;
+  const opencodeMonthlyForecast = isPlanWindow && weeklyReset ? computeQuotaForecast({
+    usedPercent: usedFromRemaining(usage?.planRemainingQuota),
+    resetAt: usage?.planResetAt,
+    sampledAt: weeklyReset.sampledAt,
+    now: weeklyReset.now,
+    cycle: MONTHLY_CYCLE,
+  }) : null;
   const codexTier = codex?.snapshot?.tier;
   const tier = isCodex ? codexTier && planLabel(codexTier) : isGlm ? glm?.snapshot?.tier : usage?.planTier;
   return <article id={`account-${account.id}`} className="resource-card" aria-label={account.name} data-ag-spotlight="">
@@ -119,8 +258,8 @@ export function ResourceCard({ account, onRefresh, refreshing = false, balanceOn
     {isSub2Api ? <Sub2ApiUsage usage={sub2apiUsage} balanceOnly={balanceOnly} /> : isGlm ? <GlmWindows snapshot={glm?.snapshot} weeklyReset={weeklyReset} /> : isCodex ? <CodexWindows snapshot={codex?.snapshot} weeklyReset={weeklyReset} /> : isPlanWindow ? (
       <div className="resource-windows">
         <PlanBar label="5 小时窗口" remaining={remainingPercent(usage?.rollingPercent)} resetAt={usage?.rollingResetAt ?? null} />
-        <PlanBar label="本周额度" remaining={remainingPercent(usage?.weeklyPercent)} resetAt={usage?.weeklyResetAt ?? null} weeklyReset={weeklyReset} />
-        <PlanBar label="本月额度" remaining={usage?.planRemainingQuota ?? null} resetAt={usage?.planResetAt ?? null} />
+        <PlanBar label="本周额度" remaining={remainingPercent(usage?.weeklyPercent)} resetAt={usage?.weeklyResetAt ?? null} weeklyReset={weeklyReset} forecast={opencodeWeeklyForecast} />
+        <PlanBar label="本月额度" remaining={usage?.planRemainingQuota ?? null} resetAt={usage?.planResetAt ?? null} forecast={opencodeMonthlyForecast} />
       </div>
     ) : isDeepSeek ? (
       <dl className="resource-metrics">

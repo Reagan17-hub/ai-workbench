@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { formatUsageCount } from "@/lib/usage-format";
+import { computeQuotaForecast, SHARED_QUOTA_STALE_MS, WEEKLY_CYCLE } from "@/lib/quota-forecast";
 import { formatQuotaTime } from "@/components/CodexQuota";
+import { QuotaForecast } from "@/components/QuotaForecast";
 import { WeeklyQuotaReset } from "@/components/WeeklyQuotaReset";
 import { useAmountsHidden } from "@/components/HomePrivacy";
 import { missingQuotaLabel, modelPoolLabels, quotaSnapshotStale, quotaSourceLabels, quotaSyncLabel, usageSyncLabel, type HomeSharedQuotaSummary } from "@/lib/shared-quota";
@@ -38,6 +40,16 @@ function QuotaWindowBar({
     <span className="plan-label">{label}</span><span className="resource-status stale">{missingLabel}</span>
   </div>;
   const stale = quotaSnapshotStale(window.sampledAt, now);
+  const forecast = weekly ? computeQuotaForecast({
+    usedPercent: window.usedPercent,
+    resetAt: window.resetAt,
+    cycleStartAt: window.cycleStartAt,
+    sampledAt: window.sampledAt,
+    now,
+    cycle: WEEKLY_CYCLE,
+    staleMs: SHARED_QUOTA_STALE_MS,
+    resetEstimated: window.resetEstimated,
+  }) : null;
   const tone = window.remainingPercent <= 15 ? " critical" : window.remainingPercent <= 35 ? " warning" : "";
   const costPair = !hidden && window.myCostUsd > 0 ? `${fmtUsd(window.myCostUsd)} (${fmtCny(window.myCostUsd, cnyRate)})` : "";
   const footText = isSolo
@@ -59,6 +71,7 @@ function QuotaWindowBar({
       {window.resetEstimated ? <span className="plan-row-foot">官方尚未给出重置时间</span>
         : !weekly ? <time className="plan-row-foot" dateTime={window.resetAt}>{formatQuotaTime(window.resetAt)} 重置（北京时间）</time>
         : <WeeklyQuotaReset resetAt={window.resetAt} remaining={stale ? null : window.remainingPercent} sampledAt={window.sampledAt} now={now} />}
+      {forecast && <QuotaForecast forecast={forecast} variant="compact" scopeLabel={isSolo ? undefined : "整池"} />}
     </div>
   );
 }

@@ -2,7 +2,9 @@ import { CalendarClock, Gauge } from "lucide-react";
 import { quotaIsStale, type QuotaReport } from "@/lib/codex-connector";
 import { codexWeek, planLabel, quotaWindows } from "@/lib/codex-week";
 import { formatResetCountdown } from "@/lib/time";
+import { computeQuotaForecast, cycleFromDurationMinutes, WEEKLY_CYCLE } from "@/lib/quota-forecast";
 import { formatUsageCount } from "@/lib/usage-format";
+import { QuotaForecast } from "@/components/QuotaForecast";
 import { WeeklyQuotaReset } from "@/components/WeeklyQuotaReset";
 import { useAmountsHidden } from "@/components/HomePrivacy";
 import styles from "./CodexQuota.module.css";
@@ -15,23 +17,27 @@ const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 
 function windowLabel(duration: number | null, index: number) {
   if (duration === 10_080) return "周额度";
+  if (duration && duration % 1440 === 0) return `${duration / 1440} 天额度`;
   if (duration && duration % 60 === 0) return `${duration / 60} 小时额度`;
   return duration ? `${duration} 分钟额度` : `窗口 ${index + 1}`;
 }
 
 type Props = { report: QuotaReport; now: number };
 
-function WindowBars({ windows, sampledAt, now }: {
-  windows: ReturnType<typeof quotaWindows>; sampledAt: string; now: number;
+function WindowBars({ windows, sampledAt, now, forecastVariant = "compact" }: {
+  windows: ReturnType<typeof quotaWindows>; sampledAt: string; now: number; forecastVariant?: "compact" | "detail";
 }) {
-  return <div className="resource-windows">
+  return <div className={`resource-windows${forecastVariant === "detail" ? " detail-windows" : ""}`}>
     {windows.map(({ id, index, resetAt, durationMinutes, usedPercent }) => {
       const used = quotaIsStale(sampledAt, now, resetAt) ? null : usedPercent;
       const remaining = used === null ? null : Number((100 - used).toFixed(2));
       const tone = remaining === null ? "" : remaining <= 10 ? " critical" : remaining <= 30 ? " warning" : "";
+      const label = `${id !== "codex" ? `${id} · ` : ""}${windowLabel(durationMinutes, index)}`;
+      const cycle = cycleFromDurationMinutes(durationMinutes);
+      const forecast = cycle ? computeQuotaForecast({ usedPercent, resetAt, sampledAt, now, cycle }) : null;
       return <div className="plan-row" key={`${id}-${index}`}>
         <div className="plan-row-head">
-          <span className="plan-label">{id !== "codex" && `${id} · `}{windowLabel(durationMinutes, index)}</span>
+          <span className="plan-label">{label}</span>
           <strong className={`plan-percent${tone}`}>{remaining === null ? "未知" : `剩 ${number.format(remaining)}%`}</strong>
         </div>
         {remaining !== null && <div className="plan-bar" aria-hidden="true">
@@ -40,6 +46,7 @@ function WindowBars({ windows, sampledAt, now }: {
         {durationMinutes === 10_080
           ? <WeeklyQuotaReset resetAt={resetAt} remaining={remaining} sampledAt={sampledAt} now={now} />
           : <span className="plan-row-foot">{resetAt ? `${shortTime.format(Date.parse(resetAt))} ${Date.parse(resetAt) <= now ? "已过重置时间" : "重置"}` : "重置时间未知"}</span>}
+        {forecast && <QuotaForecast forecast={forecast} variant={forecastVariant} windowLabel={forecastVariant === "detail" ? label : undefined} />}
       </div>;
     })}
   </div>;
@@ -49,6 +56,13 @@ export function CodexQuota({ report, now, detail = false }: Props & { detail?: b
   const { quota, sampledAt } = report;
   const hidden = useAmountsHidden();
   const { week, others, stale, expired, used, remaining, start, daily, usage, estimate } = codexWeek(report, now);
+  const weekForecast = week ? computeQuotaForecast({
+    usedPercent: week.usedPercent,
+    resetAt: week.resetAt,
+    sampledAt,
+    now,
+    cycle: WEEKLY_CYCLE,
+  }) : null;
   const balance = quota.credits?.balance;
   const credits = quota.credits?.unlimited ? "积分不限" : balance && (detail || Number(balance) !== 0) ? `${balance} 积分` : null;
   const color = remaining === null ? "var(--muted)" : remaining <= 10 ? "var(--red)" : remaining <= 30 ? "var(--amber)" : "var(--cyan)";
@@ -87,6 +101,7 @@ export function CodexQuota({ report, now, detail = false }: Props & { detail?: b
             ? <>均匀用到重置，每天可用约 <b>{number.format(daily)}%</b> 的周额度</>
             : <>距重置不超过一天，本周期还可用 <b>{number.format(daily)}%</b></>}
         </p>}
+        {weekForecast && <QuotaForecast forecast={weekForecast} variant="detail" />}
       </section>
       <section className={styles.capacity}>
         <h3>整周大约能用多少<span>{estimate ? estimate.early ? "早期粗估" : "按本机用量估算" : "本机统计"}</span></h3>
@@ -109,7 +124,7 @@ export function CodexQuota({ report, now, detail = false }: Props & { detail?: b
         </div>}
       </section>
     </div>
-    {others.length > 0 && <WindowBars windows={others} sampledAt={sampledAt} now={now} />}
+    {others.length > 0 && <WindowBars windows={others} sampledAt={sampledAt} now={now} forecastVariant="detail" />}
     {footer}
   </>;
 }

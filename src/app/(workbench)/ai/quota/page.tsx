@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { Download, ExternalLink, Plus, RefreshCw, SlidersHorizontal, Sparkles, User, Users } from "lucide-react";
 import { apiRequest, useApi } from "@/components/ClientPage";
 import { formatQuotaTime } from "@/components/CodexQuota";
+import { QuotaForecast } from "@/components/QuotaForecast";
+import { computeQuotaForecast, SHARED_QUOTA_STALE_MS, WEEKLY_CYCLE } from "@/lib/quota-forecast";
 import { formatResetCountdown } from "@/lib/time";
 import { Modal } from "@/components/Modal";
 import { WindowsSilentFixBanner } from "@/components/WindowsSilentFixBanner";
@@ -105,6 +107,18 @@ function CycleCard({
   const severity = stale ? "warning" : remainingSeverity(cycle.remainingPercent);
   const usedPct = cycle.usedPercent;
   const remainingPct = cycle.remainingPercent;
+  const forecast = cycle.windowKind === "weekly" && cycle.isActive && !cycle.isFallbackWindow
+    ? computeQuotaForecast({
+        usedPercent: cycle.usedPercent,
+        resetAt: cycle.resetAt,
+        cycleStartAt: cycle.cycleStartAt,
+        sampledAt: cycle.sampledAt,
+        now: nowMs,
+        cycle: WEEKLY_CYCLE,
+        staleMs: SHARED_QUOTA_STALE_MS,
+        resetEstimated: cycle.resetEstimated,
+      })
+    : null;
 
   return (
     <section className={styles.cycleCard} aria-label={`${modelPoolLabels[cycle.modelPool]} ${windowKindLabels[cycle.windowKind]}`}>
@@ -197,6 +211,7 @@ function CycleCard({
             ? `${cycle.source ? quotaSourceLabels[cycle.source] : "快照"} · ${formatQuotaTime(cycle.sampledAt)}（北京时间） · 周期起点 ${formatQuotaTime(cycle.cycleStartAt)}`
             : `统计区间自 ${formatQuotaTime(cycle.cycleStartAt)} 起`}
         </p>
+        {forecast && <QuotaForecast forecast={forecast} variant="detail" scopeLabel={isSolo ? undefined : "整池"} />}
       </div>
 
       {!cycle.isComplete && cycle.pendingMembers.length > 0 && (

@@ -271,6 +271,7 @@ h3 { font-size: 16.5px; line-height: 1.4; font-weight: 600; }
 .sub2api-history { font-size: 14px; margin-top: 14px; color: var(--muted); }
 .sub2api-history th, .sub2api-history td { padding: 9px 10px; }
 .resource-windows { margin-top: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); gap: 12px 18px; }
+.resource-windows.detail-windows { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
 .codex-quota-group + .codex-quota-group { margin-top: 16px; }
 .codex-quota-group > .resource-sub + .resource-windows { margin-top: 8px; }
 .codex-quota-group dd > .resource-sub { font-weight: 400; }
@@ -300,6 +301,35 @@ h3 { font-size: 16.5px; line-height: 1.4; font-weight: 600; }
 .plan-bar-fill.critical { background: var(--red); }
 .plan-row-foot { font-size: 13.5px; color: var(--muted); }
 .weekly-quota-reset { display: grid; justify-items: start; gap: 4px; color: var(--muted); font-size: 13.5px; font-weight: 400; }
+.quota-forecast { display: grid; gap: 2px; margin-top: 2px; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--panel-soft); font-size: 12.5px; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.quota-forecast-main { font-weight: 600; color: var(--text); }
+.quota-forecast-sub { color: var(--muted); }
+.quota-forecast.safe { background: var(--accent-soft); border-color: var(--accent-line); }
+.quota-forecast.safe .quota-forecast-main { color: var(--cyan); }
+.quota-forecast.tight { background: var(--amber-soft); border-color: var(--amber-line); }
+.quota-forecast.tight .quota-forecast-main { color: var(--amber); }
+.quota-forecast.exceed, .quota-forecast.exhausted { background: var(--red-soft); border-color: var(--red-line); }
+.quota-forecast.exceed .quota-forecast-main, .quota-forecast.exhausted .quota-forecast-main { color: var(--red); }
+.quota-forecast.exceed .quota-forecast-sub { color: var(--red); font-weight: 500; }
+.quota-forecast-stack { display: grid; gap: 10px; margin-bottom: 12px; }
+.quota-forecast-detail { display: grid; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--panel-soft); font-variant-numeric: tabular-nums; }
+.quota-forecast-detail.tight { border-color: var(--amber-line); background: var(--amber-soft); }
+.quota-forecast-detail.exceed, .quota-forecast-detail.exhausted { border-color: var(--red-line); background: var(--red-soft); }
+.quota-forecast-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; }
+.quota-forecast-detail-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.quota-forecast-detail-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.quota-forecast-detail-tags .tag { font-size: 12px; padding: 2px 8px; }
+.quota-forecast-detail-summary { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.quota-forecast-detail-metrics { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--muted); }
+.quota-forecast-detail-metrics strong { color: var(--text); font-weight: 600; }
+.quota-forecast-bars { display: grid; gap: 6px; }
+.quota-forecast-bar-row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 46px; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.quota-forecast-bar-value { text-align: end; font-weight: 600; color: var(--text); }
+.quota-forecast-bar-track { height: 6px; border-radius: 99px; background: rgb(24 35 37 / 10%); overflow: hidden; }
+.quota-forecast-bar-fill { height: 100%; border-radius: inherit; background: var(--line-strong); }
+.quota-forecast-bar-fill.safe { background: var(--accent-bar); }
+.quota-forecast-bar-fill.tight { background: var(--amber); }
+.quota-forecast-bar-fill.exceed, .quota-forecast-bar-fill.exhausted { background: var(--red); }
 .trend-wrap { margin-bottom: 12px; }
 .trend-heading { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
 .usage-trend { height: 104px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: end; gap: 8px; }
