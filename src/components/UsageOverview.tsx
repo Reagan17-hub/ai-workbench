@@ -8,7 +8,7 @@ import { amountMask, useAmountsHidden } from "@/components/HomePrivacy";
 import type { DashboardAlert } from "@/lib/dashboard-alerts";
 import { SUB2API_MONEY_SCALE } from "@/lib/sub2api";
 import { usagePeriods, type UsageMetric, type UsagePeriod } from "@/lib/usage-analytics";
-import { formatUsageCost, formatUsageCount } from "@/lib/usage-format";
+import { formatUsageAverage, formatUsageCost, formatUsageCount } from "@/lib/usage-format";
 import { overviewCostStatus, type PeriodOverview, type RankedAmount, type UsageOverview as UsageSummary } from "@/lib/usage-overview";
 import styles from "./UsageOverview.module.css";
 
@@ -81,11 +81,11 @@ function Sparkline({ values }: { values: (number | null)[] }) {
   </span>;
 }
 
-function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boolean }) {
+function Trend({ report, hasSub2Api, initialMetric = "tokens" }: { report: PeriodOverview; hasSub2Api: boolean; initialMetric?: UsageMetric }) {
   const currencies = [...new Set(report.trend.flatMap(({ costs }) => costs.map(([unit]) => unit)))].sort();
   const hasCostData = hasSub2Api && currencies.length > 0;
   const availableKeys = hasCostData ? allMetricKeys : usageOnlyMetricKeys;
-  const [metric, setMetric] = useState<UsageMetric>("tokens");
+  const [metric, setMetric] = useState<UsageMetric>(initialMetric);
   const [choice, setChoice] = useState("");
   const [selection, setSelection] = useState<{ period: UsagePeriod; date: string | null } | null>(null);
   const inspected = selection?.period === report.period ? selection.date : null;
@@ -176,7 +176,11 @@ function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boo
           <dl className={styles.stats}>
             <div><dt>有记录</dt><dd>{reported.length} / {values.length} 天</dd></div>
             <div><dt title="仅计算有记录的日期">日均{activeMetric === "tokens" ? " Tokens" : metricLabels[activeMetric]}</dt>
-              <dd>{activeMetric === "actualCost" ? `${currency} ${formatUsageCost(mean)}` : formatUsageCount(mean)}</dd>
+              <dd>{activeMetric === "actualCost"
+                ? `${currency} ${formatUsageCost(mean)}`
+                : activeMetric === "requests"
+                  ? `${formatUsageAverage(mean)} 次`
+                  : formatUsageAverage(mean)}</dd>
             </div>
             <div><dt>峰值日期</dt><dd>{shortDate(report.trend[peakIndex].date)}</dd></div>
           </dl>
@@ -385,6 +389,7 @@ function UsageLeaders({ report }: { report: PeriodOverview }) {
   const topAccount = report.accountUsage.tokens[0] ?? report.accountUsage.requests[0] ?? null;
   const topModel = report.modelUsage.tokens[0] ?? report.modelUsage.requests[0] ?? null;
   if (!topAccount && !topModel) return null;
+  const scope = usagePeriods[report.period];
   const fmtLeader = (item: RankedAmount | null, byTokens: boolean) => {
     if (!item) return "暂无数据";
     const amountText = byTokens ? `${formatUsageCount(item.amount)} Tokens` : `${formatUsageCount(item.amount)} 次`;
@@ -395,11 +400,11 @@ function UsageLeaders({ report }: { report: PeriodOverview }) {
   };
   return <dl className={styles.leaders}>
     <div>
-      <dt>用量最高来源</dt>
+      <dt>{scope}用量最高来源</dt>
       <dd>{fmtLeader(topAccount, Boolean(report.accountUsage.tokens[0]))}</dd>
     </div>
     <div>
-      <dt>用量最高模型</dt>
+      <dt>{scope}用量最高模型</dt>
       <dd>{fmtLeader(topModel, Boolean(report.modelUsage.tokens[0]))}</dd>
     </div>
   </dl>;
@@ -432,9 +437,23 @@ function Attention({ alerts }: { alerts: DashboardAlert[] }) {
   </section>;
 }
 
-export function UsageOverview({ usage, billing, resources, alerts }: { usage: UsageSummary; billing: ReactNode; resources: ReactNode; alerts: DashboardAlert[] }) {
+export function UsageOverview({
+  usage,
+  billing,
+  resources,
+  alerts,
+  initialPeriod = "month",
+  initialTrendMetric = "tokens",
+}: {
+  usage: UsageSummary;
+  billing: ReactNode;
+  resources: ReactNode;
+  alerts: DashboardAlert[];
+  initialPeriod?: UsagePeriod;
+  initialTrendMetric?: UsageMetric;
+}) {
   const hidden = useAmountsHidden();
-  const [period, setPeriod] = useState<UsagePeriod>("month");
+  const [period, setPeriod] = useState<UsagePeriod>(initialPeriod);
   const report = usage.periods.find((item) => item.period === period)!;
   const hasSub2Api = usage.accountCount > 0;
   const hasAnyUsage = hasSub2Api || usage.hasGemini || usage.hasCodex || usage.hasWorkbuddy || usage.hasDsh || usage.hasPi || usage.hasGlm;
@@ -495,7 +514,7 @@ export function UsageOverview({ usage, billing, resources, alerts }: { usage: Us
     </>}
     <Attention alerts={alerts} />
     {hasAnyUsage && <>
-      <Trend report={report} hasSub2Api={showCosts} />
+      <Trend report={report} hasSub2Api={showCosts} initialMetric={initialTrendMetric} />
       <ModelRanking report={report} hasSub2Api={showCosts} />
     </>}
     <div className={styles.resources}>{resources}</div>
