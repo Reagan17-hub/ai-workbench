@@ -2,7 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { Boxes, Coins, Activity, ChartColumnIncreasing, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { ClientPage, useApi } from "@/components/ClientPage";
 import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import { ModelEfficiency } from "@/components/ModelEfficiency";
@@ -20,6 +21,7 @@ interface UsageResponse {
 }
 
 const metrics = { tokens: "Tokens", requests: "请求数", actualCost: "实扣" } as const;
+const metricIcons = { tokens: Boxes, requests: Activity, actualCost: Coins };
 const entries = <K extends string, V>(obj: Record<K, V>) => Object.entries(obj) as [K, V][];
 const dateLabel = (date: string) => date.slice(5).replace("-", "/");
 const countLabel = (value: number | null) => value === null ? "无数据" : formatUsageCount(value);
@@ -45,7 +47,7 @@ function UsageTrend({ dates, days, metric, metricLabel, currency, selected, onSe
         const peak = value !== null && (max > 0 ? value === max : min < 0 && value === min);
         const label = `${date} · ${value === null ? "无数据" : metric === "actualCost" ? costLabel(value, currency) : countLabel(value)}${peak ? " · 峰值" : ""}`;
         return <button type="button" key={date} title={label} aria-label={label} aria-pressed={selected === date}
-          className={`analytics-day${peak ? " peak" : ""}${dates.length > 14 && index % 7 !== 0 ? " sparse-label" : ""}`} onClick={() => onSelect(date)}>
+          className={`analytics-day${peak ? " peak" : ""}${dates.length > 7 && index % Math.ceil(dates.length / 6) !== 0 ? " sparse-label" : ""}`} onClick={() => onSelect(date)}>
           <span className="analytics-bar-area" aria-hidden="true">{value !== null && <span className="analytics-bar" style={{ bottom: `${100 * (Math.min(0, value) - min) / span}%`, height: `${100 * Math.abs(value) / span}%` }} />}</span>
           <span className="analytics-day-label" aria-hidden="true">{dateLabel(date)}</span>
         </button>;
@@ -106,62 +108,72 @@ export default function UsageAnalyticsPage() {
         </button>
       )}
     </WorkspaceHeader>
-    <div className="analytics-controls">
-      <div className="analytics-control-group">
-        <select className="analytics-input" aria-label="用量账户" value={account?.id ?? ""} disabled={!meta?.accounts.length} onChange={(event) => {
-          window.history.pushState(null, "", `/ai/usage?account=${encodeURIComponent(event.target.value)}`); setSelection(null);
-        }}>
-          {!meta?.accounts.length && <option value="">{meta ? "暂无 Sub2API、Gemini、Codex、WorkBuddy、DeepSeek Harness 或 Pi Agent 同步数据" : error ? "无法读取账户" : "读取账户…"}</option>}
-          {meta?.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}{item.archived ? "（已归档）" : ""}</option>)}
-        </select>
-        <div className="filters" role="group" aria-label="统计周期">{entries(usagePeriods).map(([key, label]) => <button key={key} type="button" className={`filter${period === key ? " active" : ""}`} aria-pressed={period === key}
-          onClick={() => { setPeriod(key); navigate(""); }}>{label}</button>)}</div>
+    {data && !data.accounts.length && !error ? (
+      <section className="analytics-section analytics-empty">
+        <ChartColumnIncreasing size={32} aria-hidden="true" />
+        <h2>还没有用量数据</h2>
+        <p>接入中转站或配置本机同步后，就可以按日期查看请求、Tokens 和模型明细。</p>
+        <Link href="/ai?guide=1" className="button primary">打开接入指引</Link>
+      </section>
+    ) : <>
+      <div className="analytics-controls">
+        <div className="analytics-control-group">
+          <select className="analytics-input" aria-label="用量账户" value={account?.id ?? ""} disabled={!meta?.accounts.length} onChange={(event) => {
+            window.history.pushState(null, "", `/ai/usage?account=${encodeURIComponent(event.target.value)}`); setSelection(null);
+          }}>
+            {!meta?.accounts.length && <option value="">{meta ? "暂无可分析的账户" : error ? "无法读取账户" : "读取账户…"}</option>}
+            {meta?.accounts.map((item) => <option key={item.id} value={item.id}>{item.name}{item.archived ? "（已归档）" : ""}</option>)}
+          </select>
+          <div className="filters" role="group" aria-label="统计周期">{entries(usagePeriods).map(([key, label]) => <button key={key} type="button" className={`filter${period === key ? " active" : ""}`} aria-pressed={period === key}
+            onClick={() => { setPeriod(key); navigate(""); }}>{label}</button>)}</div>
+        </div>
+        <div className="analytics-control-group analytics-navigation">
+          <button className="icon-button" title="上一周期" aria-label="上一周期" disabled={!previous || !data || data.start <= (account?.firstDate ?? "2000-01-01")}
+            onClick={() => previous && navigate(account?.firstDate && previous < account.firstDate ? account.firstDate : previous)}><ChevronLeft size={17} /></button>
+          <input className="analytics-input" type="date" aria-label="选择历史日期" min={account?.firstDate ?? "2000-01-01"} max={today} value={date || today || ""} disabled={!today}
+            onChange={(event) => { if (event.currentTarget.validity.valid && event.target.value) navigate(event.target.value); }} />
+          <button className="icon-button" title="下一周期" aria-label="下一周期" disabled={!next || !today || next > today} onClick={() => next && navigate(next)}><ChevronRight size={17} /></button>
+        </div>
       </div>
-      <div className="analytics-control-group analytics-navigation">
-        <button className="icon-button" title="上一周期" aria-label="上一周期" disabled={!previous || !data || data.start <= (account?.firstDate ?? "2000-01-01")}
-          onClick={() => previous && navigate(account?.firstDate && previous < account.firstDate ? account.firstDate : previous)}><ChevronLeft size={17} /></button>
-        <input className="analytics-input" type="date" aria-label="选择历史日期" min={account?.firstDate ?? "2000-01-01"} max={today} value={date || today || ""} disabled={!today}
-          onChange={(event) => { if (event.currentTarget.validity.valid && event.target.value) navigate(event.target.value); }} />
-        <button className="icon-button" title="下一周期" aria-label="下一周期" disabled={!next || !today || next > today} onClick={() => next && navigate(next)}><ChevronRight size={17} /></button>
-      </div>
-    </div>
-    {error && <div className="notice page-error" role="alert">{error} <button className="button small" onClick={() => void refresh()}>重新读取</button>{accountId && <button className="button small" onClick={() => { window.history.pushState(null, "", "/ai/usage"); setSelection(null); }}>返回默认账户</button>}</div>}
-    {!data ? !error && <div className="empty" role="status">正在读取用量…</div> : <>
-      <div className="analytics-context">
-        <span>{data.start}{data.end !== data.start && ` 至 ${data.end}`} · 北京时间{isGeminiSource ? " · 来自你的 Gemini 共享/独享同步（等效官方价仅供参考，不计入 API 实扣）" : isCodexSource ? " · 来自你的 Codex 本机定时同步（仅统计请求数与 Tokens，不计入 API 实扣）" : isWorkbuddySource ? " · 来自你的 WorkBuddy 本机定时同步（仅统计请求数与 Tokens，不计入 API 实扣）" : isDshSource ? " · 来自你的 DeepSeek Harness 本机定时同步（默认仅统计 deepseek-official 官方渠道，按官方峰谷单价估算 CNY 花费，不计入中转站 API 实扣）" : isPiSource ? " · 来自你的 Pi Agent 本机定时同步（默认统计全部 provider，按 pi 本地定价估算 USD 花费，不计入中转站 API 实扣）" : ""}</span>
-        <span>有记录：{data.days.length} / {dates.length} 天</span>
-      </div>
-      <dl className="analytics-summary">
-        {entries(metricLabels).map(([key, label]) => {
-          const total = sumReported(data.days.map((day) => day[key]));
-          return <div key={key}><dt>{label}</dt><dd>{key === "actualCost" ? (costs.length ? costs.map(([unit, value]) => <span className="analytics-cost" key={unit}>{costLabel(value, unit)}</span>) : "无数据") : countLabel(total.value)}</dd>
-            <small>已报告 {total.reported} / {dates.length} 天</small></div>;
-        })}
-      </dl>
-      <div className="analytics-content">
-        <section className="analytics-section" aria-labelledby="trend-heading">
-          <div className="analytics-heading"><h2 id="trend-heading">每日趋势</h2><div className="analytics-control-group">
-            <div className="filters" role="group" aria-label="趋势指标">{entries(metricLabels).map(([key, label]) => <button key={key} className={`filter${metric === key ? " active" : ""}`} aria-pressed={metric === key} onClick={() => setMetric(key)}>{label}</button>)}</div>
-            {metric === "actualCost" && (costs.length > 1 ? <select className="analytics-input" aria-label={`${metricLabels.actualCost}币种`} value={currency} onChange={(event) => setCurrencyChoice(event.target.value)}>{costs.map(([unit]) => <option key={unit}>{unit}</option>)}</select> : currency && <span className="secondary-text">{currency}</span>)}
-          </div></div>
-          <UsageTrend dates={dates} days={data.days} metric={metric} metricLabel={metricLabels[metric]} currency={currency} selected={selected} onSelect={(day) => setSelection(selected === day ? null : day)} />
-          <div className="analytics-chart-footer">
-            {dates.length > 14 && <select className="analytics-input analytics-day-select" aria-label="查看单日模型" value={selected ?? ""} onChange={(event) => setSelection(event.target.value || null)}>
-              <option value="">整个周期</option>
-              {dates.map((day) => <option key={day} value={day}>{dateLabel(day)}{data.days.some(({ date }) => date === day) ? "" : " · 无数据"}</option>)}
-            </select>}
-            <div className="analytics-chart-foot" aria-live="polite">{selectedDay
-              ? `${selected} · ${countLabel(selectedDay.requests)} 请求 · ${countLabel(selectedDay.tokens)} Tokens · ${selectedCost}`
-              : selected ? `${selected} · 无数据` : "空白日期无数据"}</div>
-          </div>
-        </section>
-        <ModelEfficiency key={`${data.accountId}:${data.start}:${data.end}:${selected ?? "period"}`}
-          days={data.days} metric={metric} currency={currency} costMetricLabel={metricLabels.actualCost} isEstimatedCost={isLocalSynced} selected={selected} clear={() => setSelection(null)} />
-      </div>
+      {error && <div className="notice page-error" role="alert">{error} <button className="button small" onClick={() => void refresh()}>重新读取</button>{accountId && <button className="button small" onClick={() => { window.history.pushState(null, "", "/ai/usage"); setSelection(null); }}>返回默认账户</button>}</div>}
+      {!data ? !error && <div className="empty" role="status">正在读取用量…</div> : <>
+        <div className="analytics-context">
+          <span>{data.start}{data.end !== data.start && ` 至 ${data.end}`} · 北京时间{isGeminiSource ? " · 来自你的 Gemini 共享/独享同步（等效官方价仅供参考，不计入 API 实扣）" : isCodexSource ? " · 来自你的 Codex 本机定时同步（仅统计请求数与 Tokens，不计入 API 实扣）" : isWorkbuddySource ? " · 来自你的 WorkBuddy 本机定时同步（仅统计请求数与 Tokens，不计入 API 实扣）" : isDshSource ? " · 来自你的 DeepSeek Harness 本机定时同步（默认仅统计 deepseek-official 官方渠道，按官方峰谷单价估算 CNY 花费，不计入中转站 API 实扣）" : isPiSource ? " · 来自你的 Pi Agent 本机定时同步（默认统计全部 provider，按 pi 本地定价估算 USD 花费，不计入中转站 API 实扣）" : ""}</span>
+          <span>有记录：{data.days.length} / {dates.length} 天</span>
+        </div>
+        <dl className="analytics-summary">
+          {entries(metricLabels).map(([key, label]) => {
+            const Icon = metricIcons[key];
+            const total = sumReported(data.days.map((day) => day[key]));
+            return <div key={key}><dt><Icon size={17} aria-hidden="true" />{label}</dt><dd>{key === "actualCost" ? (costs.length ? costs.map(([unit, value]) => <span className="analytics-cost" key={unit}>{costLabel(value, unit)}</span>) : "无数据") : countLabel(total.value)}</dd>
+              <small>已报告 {total.reported} / {dates.length} 天</small></div>;
+          })}
+        </dl>
+        <div className="analytics-content">
+          <section className="analytics-section" aria-labelledby="trend-heading">
+            <div className="analytics-heading"><h2 id="trend-heading"><ChartColumnIncreasing size={18} aria-hidden="true" />每日趋势</h2><div className="analytics-control-group">
+              <div className="filters" role="group" aria-label="趋势指标">{entries(metricLabels).map(([key, label]) => <button key={key} className={`filter${metric === key ? " active" : ""}`} aria-pressed={metric === key} onClick={() => setMetric(key)}>{label}</button>)}</div>
+              {metric === "actualCost" && (costs.length > 1 ? <select className="analytics-input" aria-label={`${metricLabels.actualCost}币种`} value={currency} onChange={(event) => setCurrencyChoice(event.target.value)}>{costs.map(([unit]) => <option key={unit}>{unit}</option>)}</select> : currency && <span className="secondary-text">{currency}</span>)}
+            </div></div>
+            <UsageTrend dates={dates} days={data.days} metric={metric} metricLabel={metricLabels[metric]} currency={currency} selected={selected} onSelect={(day) => setSelection(selected === day ? null : day)} />
+            <div className="analytics-chart-footer">
+              {dates.length > 14 && <select className="analytics-input analytics-day-select" aria-label="查看单日模型" value={selected ?? ""} onChange={(event) => setSelection(event.target.value || null)}>
+                <option value="">整个周期</option>
+                {dates.map((day) => <option key={day} value={day}>{dateLabel(day)}{data.days.some(({ date }) => date === day) ? "" : " · 无数据"}</option>)}
+              </select>}
+              <div className="analytics-chart-foot" aria-live="polite">{selectedDay
+                ? `${selected} · ${countLabel(selectedDay.requests)} 请求 · ${countLabel(selectedDay.tokens)} Tokens · ${selectedCost}`
+                : selected ? `${selected} · 无数据` : "空白日期无数据"}</div>
+            </div>
+          </section>
+          <ModelEfficiency key={`${data.accountId}:${data.start}:${data.end}:${selected ?? "period"}`}
+            days={data.days} metric={metric} currency={currency} costMetricLabel={metricLabels.actualCost} isEstimatedCost={isLocalSynced} selected={selected} clear={() => setSelection(null)} />
+        </div>
+      </>}
+      <p className="analytics-note">{isCodexSource
+        ? "Codex 用量按北京时间自然日汇总，每周从周一开始。官方周额度按重置时间计算，两者的起止时间可能不同。"
+        : "数据来源：Sub2API · 自然周从周一开始 · 不含 GLM Coding Plan 额度快照"}</p>
     </>}
-    <p className="analytics-note">{isCodexSource
-      ? "Codex 用量按北京时间自然日汇总，每周从周一开始。官方周额度按重置时间计算，两者的起止时间可能不同。"
-      : "数据来源：Sub2API · 自然周从周一开始 · 不含 GLM Coding Plan 额度快照"}</p>
     {message && <button className="toast" role="status" onClick={() => setMessage("")}>{message}</button>}
   </ClientPage>;
 }

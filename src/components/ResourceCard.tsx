@@ -1,4 +1,4 @@
-import { ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
+import { Layers3, WalletCards, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Account, AdapterName, CodexSnapshot, GlmCodingSnapshot } from "@/lib/types";
 import { Sub2ApiUsage } from "@/components/Sub2ApiUsage";
@@ -249,10 +249,13 @@ export function ResourceCard({ account, onRefresh, refreshing = false, balanceOn
     cycle: MONTHLY_CYCLE,
   }) : null;
   const codexTier = codex?.snapshot?.tier;
+  const SourceIcon = isCodex || isGlm || isPlanWindow ? Layers3 : WalletCards;
   const tier = isCodex ? codexTier && planLabel(codexTier) : isGlm ? glm?.snapshot?.tier : usage?.planTier;
   return <article id={`account-${account.id}`} className="resource-card" aria-label={account.name} data-ag-spotlight="">
     <div className="resource-top">
-      <div><h3 className="resource-name">{account.name}</h3><div className="resource-sub">{adapterLabels[account.adapter]}{tier ? ` · ${tier}` : ""}</div></div>
+      <div className="resource-identity"><SourceIcon size={20} aria-hidden="true" />
+        <div><h3 className="resource-name">{account.name}</h3><div className="resource-sub">{adapterLabels[account.adapter]}{tier ? ` · ${tier}` : ""}</div></div>
+      </div>
       {account.adapter !== "manual" && <button type="button" className="icon-button" data-ag-label="刷新" onClick={() => onRefresh(account)} title={refreshing ? "正在刷新" : "刷新用量"} aria-label={`刷新 ${account.name} 用量`} disabled={refreshing} aria-busy={refreshing}>{refreshing ? <LoaderCircle size={15} className="sync-spinner" /> : <RefreshCw size={15} />}</button>}
     </div>
     {isSub2Api ? <Sub2ApiUsage usage={sub2apiUsage} balanceOnly={balanceOnly} /> : isGlm ? <GlmWindows snapshot={glm?.snapshot} weeklyReset={weeklyReset} /> : isCodex ? <CodexWindows snapshot={codex?.snapshot} weeklyReset={weeklyReset} /> : isPlanWindow ? (

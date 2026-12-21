@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Compass, Plus, RotateCcw } from "lucide-react";
+import { Compass, CalendarRange, Plus, RotateCcw } from "lucide-react";
 import { apiRequest } from "@/components/ClientPage";
 import { ConnectGuideModal } from "@/components/ConnectGuideModal";
 import { Modal } from "@/components/Modal";
@@ -141,7 +141,7 @@ export function SubscriptionsPanel({ catalog, today, month, bill, loading, onCha
 
   return <section id="subscriptions" className="panel ledger-panel subscription-ledger" aria-labelledby="subscriptions-heading">
     <div className="panel-header" id="bill-details">
-      <div><h2 id="subscriptions-heading">订阅与月度明细</h2>{month && <p>{month} 账期</p>}</div>
+      <div><h2 id="subscriptions-heading"><CalendarRange size={19} aria-hidden="true" />订阅与月度明细</h2>{month && <p>{month} 账期</p>}</div>
       <div className="finance-toolbar">
         <button type="button" className="button small primary" disabled={!catalog || saving} onClick={() => open("new")}>
           <Plus size={14} aria-hidden="true" />
@@ -276,7 +276,7 @@ export function SubscriptionsPanel({ catalog, today, month, bill, loading, onCha
             ? "暂无归档订阅"
             : scope === "due"
               ? "未来 14 天暂无已登记的续费或到期"
-              : "还没有登记订阅，点右上角「添加订阅」3 秒填入常用 AI 套餐。"}
+              : "添加第一个 AI 订阅后，这里会显示每月费用和续费日期。"}
       </p>
     )}
 

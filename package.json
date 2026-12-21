@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "border-beam": "1.4.1",
     "ipaddr.js": "^2.5.0",
     "lottie-web": "^5.13.0",
     "lucide-react": "^1.73.0",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Compass, Eye, EyeOff } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Compass, Eye, EyeOff, ReceiptText, PanelsTopLeft } from "lucide-react";
 import Link from "next/link";
 import { useApi } from "@/components/ClientPage";
 import { FinanceSummary } from "@/components/FinanceSummary";
@@ -55,6 +55,7 @@ export default function HomePage() {
 
   const resources = <ResourceBoard key={data.workspaceId} data={data} now={now} refresh={refresh} onRefresh={refreshAccount} refreshing={refreshing}>
     <section className={styles.intro} aria-label="我的额度与余额">
+      <PanelsTopLeft size={30} aria-hidden="true" />
       <h2>接入第一个 AI 账户</h2>
       <p>接入中转站、套餐或本机同步后，就能在这里查看用量、余额和额度提醒。</p>
       <Link className="button primary" href="/ai?guide=1">打开接入指引 <ArrowUpRight size={15} /></Link>
@@ -63,16 +64,16 @@ export default function HomePage() {
 
   return <HomePrivacy value={hidden}>
     <header className={styles.header}>
-      <div><h1>AI 工作台</h1><p>{dateText}</p></div>
+      <div><h1>工作台总览</h1><p><CalendarDays size={15} aria-hidden="true" />{dateText}</p></div>
       <div className={styles.actions}>
-        <Link className="text-link" href="/ai/usage">用量明细 <ArrowUpRight size={14} /></Link>
         {data.usage && <>
-          <a className="button" href="#monthly-bill">本月账单</a>
           <button type="button" className="button" aria-pressed={hidden} onClick={toggle} title="仅影响本浏览器中当前账号的首页金额">
             {hidden ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-            {hidden ? "显示首页金额" : "隐藏首页金额"}
+            <span className="sr-only">{hidden ? "显示首页金额" : "隐藏首页金额"}</span>
           </button>
+          <a className="button" href="#monthly-bill"><ReceiptText size={16} aria-hidden="true" />本月账单</a>
         </>}
+        <Link className="button primary" href="/ai/usage">用量明细 <ArrowUpRight size={16} aria-hidden="true" /></Link>
       </div>
     </header>
     {error && <div className="notice page-error" role="alert">{data.usage && "刷新失败，已保留上次数据。"}{error} <button className="button small" onClick={() => void reload()}>重新读取</button></div>}

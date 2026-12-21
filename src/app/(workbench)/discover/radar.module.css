@@ -1,5 +1,5 @@
 .stack {
-  --sticky: 73px;
+  --sticky: 0px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -247,9 +247,6 @@
 .quickLinks { padding: 12px 0; border-top: 1px solid var(--line); }
 .quickLinks > * { padding: 6px 10px; background: var(--panel-soft); color: var(--cyan); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: 14px; overflow-wrap: anywhere; }
 .quickLinks > *:hover { background: var(--accent-soft); }
-@media (min-width: 761px) and (max-width: 1180px) {
-  .stack { --sticky: 126px; }
-}
 @media (max-width: 960px) {
   .release { grid-template-columns: minmax(0, 1fr) auto; padding: 14px 16px; }
   .details { grid-column: 2; grid-row: 1; }
@@ -262,7 +259,7 @@
   .preview small { grid-column: 2; }
 }
 @media (max-width: 760px) {
-  .stack { --sticky: 68px; gap: 10px; }
+  .stack { --sticky: 63px; gap: 10px; }
   .overview, .panels, .podium { grid-template-columns: minmax(0, 1fr); }
   .panels { gap: 12px; }
   .panel, .rankPanel { padding: 14px; }
