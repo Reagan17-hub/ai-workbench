@@ -8,6 +8,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 38,
+    version: "0.1.38",
+    publishedAt: "2026-12-21T23:46:49+08:00",
+    title: "工作台导航改版，用量趋势新增统计详情",
+    changes: [
+      { title: "常用页面从侧栏直达", description: "电脑端可从左侧导航直接打开用量分析、模型调用榜和 Skill 仓库。平板使用图标栏，手机保留底部导航。" },
+      { title: "切换图表，按天查看用量", description: "在总览中可切换折线图和柱状图，展开「统计详情」查看有记录的天数、日均用量和峰值日期。日均值计入已记录的零用量，跳过缺失的日期。" },
+      { title: "区分今日榜首与近七天趋势", description: "选择「今日」时，趋势图展示最近 7 天，图下方单独标明今日用量最高的来源和模型。隐藏首页金额后，实扣曲线和实扣选项也会一起隐藏。" },
+    ],
+  },
+  {
     id: 37,
     version: "0.1.37",
     publishedAt: "2026-12-18T09:31:23+08:00",
