@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { WalletCards, SlidersHorizontal } from "lucide-react";
 import { amountMask, useAmountsHidden } from "@/components/HomePrivacy";
 import {
   DEFAULT_USD_TO_CNY,
@@ -72,7 +72,7 @@ export function FinanceSummary({ bill, subscriptions, home = false, onBudget, ch
   return <section className="panel ledger-panel" aria-label="花费和预算">
     <div className="panel-header">
       <div>
-        <h2>{home ? "本月账单与续费" : `${bill.month} 花费与预算`}</h2>
+        <h2><WalletCards size={19} aria-hidden="true" />{home ? "本月账单与续费" : `${bill.month} 花费与预算`}</h2>
         <p>{bill.start} 至 {bill.end} · 人民币优先口径</p>
       </div>
       <div className="finance-toolbar">
@@ -218,7 +218,7 @@ export function FinanceSummary({ bill, subscriptions, home = false, onBudget, ch
         </>
       ) : (
         <p className="empty" style={{ paddingBlock: 18 }}>
-          {home ? "本月还没有花费记录，可在月账单中设置预算或登记订阅。" : "本月还没有订阅或花费记录。先点右上角「设置月预算」定一个人民币月度目标，或在下方登记常用 AI 订阅即可自动追踪。"}
+          {home ? "本月还没有花费记录，可在月账单中设置预算或登记订阅。" : "本月暂无花费记录。你可以设置月预算，或在下方添加订阅来追踪每月支出。"}
         </p>
       )}
     </div>

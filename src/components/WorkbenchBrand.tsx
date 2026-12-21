@@ -27,7 +27,7 @@ export function WorkbenchBrand() {
         </svg>
       </span>
       <span className="brand-wordmark">
-        <strong>爱之家</strong>
+        <strong>爱之家</strong><small>AI Workbench</small>
       </span>
     </span>
   );

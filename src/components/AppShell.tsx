@@ -8,22 +8,30 @@ import { AntigravityCursorMount } from "@/components/AntigravityCursor";
 import { FeedbackModal } from "@/components/FeedbackModal";
 import { ReleaseNotice } from "@/components/ReleaseNotice";
 import { ToastProvider } from "@/components/ToastProvider";
+import { SelectionMarker } from "@/components/WorkbenchMotion";
 import { WorkbenchBrand } from "@/components/WorkbenchBrand";
 import { activeWorkspace, primaryWorkspaces, PROJECT_GITHUB_ISSUES_URL, PROJECT_GITHUB_PULLS_URL, PROJECT_GITHUB_REPO, PROJECT_GITHUB_URL, workspaces } from "@/lib/navigation";
-import { Bot, Compass, ExternalLink, LayoutDashboard, LogOut, MessageSquarePlus, Settings2, Shield, UsersRound, Wallet } from "lucide-react";
+import { ChartNoAxesCombined, Trophy, Blocks, Bot, Compass, ExternalLink, LayoutDashboard, LogOut, MessageSquarePlus, Settings2, Shield, UsersRound, Wallet } from "lucide-react";
 
 const icons = { home: LayoutDashboard, ai: Bot, finance: Wallet, discover: Compass, team: UsersRound };
 const mobileLabels = { home: "总览", ai: "账户", finance: "账单", discover: "发现", team: "团队" };
 
+const shortcuts = [
+  { label: "用量分析", href: "/ai/usage", Icon: ChartNoAxesCombined },
+  { label: "模型调用榜", href: "/team/models", Icon: Trophy },
+  { label: "Skill 仓库", href: "/discover/skills", Icon: Blocks },
+];
+
 function MainNavigation({ pathname, mobile = false }: { pathname: string; mobile?: boolean }) {
   const active = activeWorkspace(pathname);
   return <nav className={mobile ? "mobile-nav" : "nav"} aria-label="主导航">
+    <SelectionMarker selection={pathname} />
     {primaryWorkspaces.map((key) => {
       const { href, label } = workspaces[key];
       const Icon = icons[key];
-      return <Link key={key} href={href} className={mobile ? "mobile-nav-link" : "nav-link"}
-        aria-current={active === key ? (href === pathname ? "page" : "location") : undefined}>
-        <Icon size={mobile ? 20 : 17} aria-hidden="true" /><span>{mobile ? mobileLabels[key] : label}</span>
+      return <Link key={key} href={href} title={label} className={mobile ? "mobile-nav-link" : "nav-link"}
+        aria-current={active === key && (mobile || !shortcuts.some((item) => item.href === pathname)) ? (href === pathname ? "page" : "location") : undefined}>
+        <Icon size={20} aria-hidden="true" /><span>{mobile ? mobileLabels[key] : label}</span>
       </Link>;
     })}
   </nav>;
@@ -68,7 +76,19 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
           <header className="shell-header">
             <div className="shell-inner">
               <Link className="brand-link" href="/" data-ag-magnetic="0.16"><WorkbenchBrand /></Link>
-              <MainNavigation pathname={pathname} />
+              <div className="shell-sections">
+                <p>工作空间</p>
+                <MainNavigation pathname={pathname} />
+                <p>快捷访问</p>
+                <nav className="nav" aria-label="快捷访问">
+                  <SelectionMarker selection={pathname} />
+                  {shortcuts.map(({ label, href, Icon }) => (
+                    <Link key={href} href={href} className="nav-link" title={label} aria-current={pathname === href ? "page" : undefined}>
+                      <Icon size={20} aria-hidden="true" /><span>{label}</span>
+                    </Link>
+                  ))}
+                </nav>
+              </div>
               <div className="shell-session">
                 <a
                   href={PROJECT_GITHUB_URL}
@@ -79,7 +99,7 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
                   title={`GitHub 源码仓库（${PROJECT_GITHUB_REPO}）· 欢迎一起维护与提交 PR`}
                   aria-label={`GitHub 源码仓库 ${PROJECT_GITHUB_REPO}`}
                 >
-                  <GitHubMark size={15} />
+                  <GitHubMark size={18} />
                   <span>GitHub</span>
                 </a>
                 <button
@@ -90,7 +110,7 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
                   title="反馈体验问题或功能建议"
                   aria-label="意见反馈"
                 >
-                  <MessageSquarePlus size={15} aria-hidden="true" />
+                  <MessageSquarePlus size={18} aria-hidden="true" />
                   <span>反馈</span>
                 </button>
                 {isAdmin && (
@@ -101,12 +121,13 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
                     aria-label="站长管理后台"
                     aria-current={pathname === "/settings/admin" ? "page" : undefined}
                   >
-                    <Shield size={15} aria-hidden="true" />
+                    <Shield size={18} aria-hidden="true" />
                     <span>管理</span>
                   </Link>
                 )}
                 <Link href="/settings" className="shell-profile" title={`个人设置 · @${username}`} aria-label={`个人设置，${teamAlias || username}`} aria-current={active === "settings" && pathname !== "/settings/admin" ? "location" : undefined}>
-                  <Settings2 size={16} aria-hidden="true" /><span className="shell-identity"><strong>{teamAlias || username}</strong><small>{isAdmin ? "站长 · 设置" : "个人设置"}</small></span>
+                  <span className="shell-avatar" aria-hidden="true">{Array.from(teamAlias || username)[0]?.toUpperCase()}</span>
+                  <span className="shell-identity"><strong>{teamAlias || username}</strong><small>{isAdmin ? "站长 · 设置" : "个人设置"}</small></span><Settings2 size={17} aria-hidden="true" />
                 </Link>
                 <form action="/api/auth/logout" method="post" onSubmit={handleLogout}><button className="button shell-switch" type="submit" disabled={signingOut} title="退出当前账号并切换登录用户" aria-label="退出并切换账号"><LogOut size={16} /><span>{signingOut ? "正在退出…" : "切换账号"}</span></button></form>
               </div>

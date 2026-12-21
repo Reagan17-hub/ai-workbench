@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowUpRight, Bell, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleAlert, Info, Layers3, WalletCards } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { ArrowUpRight, Bell, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleAlert, Info, Layers3, WalletCards, Coins, Activity, Boxes, ChartSpline, ScanLine } from "lucide-react";
+import { AnimatedCount, followSpotlight, RevealBeam, SelectionMarker } from "./WorkbenchMotion";
 import { amountMask, useAmountsHidden } from "@/components/HomePrivacy";
 import type { DashboardAlert } from "@/lib/dashboard-alerts";
 import { SUB2API_MONEY_SCALE } from "@/lib/sub2api";
@@ -28,13 +29,71 @@ const sourceKindLabel: Record<NonNullable<RankedAmount["sourceKind"]>, string> =
   glm: "套餐",
 };
 
+// Missing days break the line instead of being interpolated or shown as zero.
+function AreaLine({ values, low, high, compact = false }: {
+  values: (number | null)[]; low: number; high: number; compact?: boolean;
+}) {
+  const id = useId();
+  const scale = high - low || 1;
+  const baseline = compact ? 100 : 100 * high / scale;
+  const segments: { x: number; y: number }[][] = [];
+  values.forEach((value, i) => {
+    if (value === null) return;
+    if (i === 0 || values[i - 1] === null) segments.push([]);
+    segments[segments.length - 1].push({
+      x: 100 * (i + 0.5) / values.length,
+      y: 100 * (high - value) / scale,
+    });
+  });
+  return <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <stop stopColor="currentColor" stopOpacity={compact ? 0.32 : 0.23} />
+        <stop offset="1" stopColor="currentColor" stopOpacity="0.015" />
+      </linearGradient>
+    </defs>
+    {segments.map((points) => {
+      const first = points[0];
+      const last = points[points.length - 1];
+      let path = `M${first.x} ${first.y}`;
+      if (points.length === 1) path += "h0.001";
+      for (let i = 1; i < points.length; i++) {
+        const prev = points[i - 1], next = points[i];
+        const dx = (next.x - prev.x) * 0.4;
+        path += ` C${prev.x + dx} ${prev.y} ${next.x - dx} ${next.y} ${next.x} ${next.y}`;
+      }
+      return <g key={first.x}>
+        <path d={`${path} L${last.x} ${baseline} H${first.x} Z`} fill={`url(#${id})`} />
+        <path d={path} fill="none" stroke="currentColor" strokeWidth={compact ? 2 : 3}
+          strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      </g>;
+    })}
+  </svg>;
+}
+
+function Sparkline({ values }: { values: (number | null)[] }) {
+  const samples = values.filter((value): value is number => value !== null);
+  if (samples.length < 2) return null;
+  const low = Math.min(...samples);
+  const high = Math.max(...samples);
+  return <span className={styles.spark} aria-hidden="true">
+    <AreaLine values={values} high={high + (high === low ? 1 : 0)} low={low - (high - low) * 0.15} compact />
+  </span>;
+}
+
 function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boolean }) {
   const currencies = [...new Set(report.trend.flatMap(({ costs }) => costs.map(([unit]) => unit)))].sort();
   const hasCostData = hasSub2Api && currencies.length > 0;
   const availableKeys = hasCostData ? allMetricKeys : usageOnlyMetricKeys;
   const [metric, setMetric] = useState<UsageMetric>("tokens");
   const [choice, setChoice] = useState("");
-  const [inspected, setInspected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ period: UsagePeriod; date: string | null } | null>(null);
+  const inspected = selection?.period === report.period ? selection.date : null;
+  const setInspected = (date: string | null) => setSelection({ period: report.period, date });
+  const [expanded, setExpanded] = useState(false);
+  const [bars, setBars] = useState(false);
+  const detailsId = useId();
+  const [hovered, setHovered] = useState<string | null>(null);
   const activeMetric = !hasCostData && metric === "actualCost" ? "tokens" : metric;
   const currency = currencies.includes(choice) ? choice : currencies[0];
 
@@ -44,12 +103,18 @@ function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boo
   });
   const reported = values.filter((value): value is number => value !== null);
   const peak = reported.length ? Math.max(...reported) : null;
-  const high = Math.max(0, peak ?? 0);
+  const high = reported.every((n) => n === 0) ? 1 : Math.max(0, peak ?? 0);
   const low = Math.min(0, ...reported);
   const scale = high - low || 1;
-  const point = inspected ? report.trend.findIndex(({ date }) => date === inspected) : values.indexOf(peak);
+  const selected = report.trend.findIndex(({ date }) => date === (hovered ?? inspected));
+  const point = selected < 0 ? values.indexOf(peak) : selected;
   const value = point >= 0 ? values[point] : null;
   const axisFormatter = activeMetric === "actualCost" ? formatUsageCost : formatUsageCount;
+  const ticks = [4, 3, 2, 1, 0].map((i) => axisFormatter(low + scale * i / 4));
+  const last = values.length - 1;
+  const stride = Math.max(1, Math.ceil(last / 6));
+  const mean = reported.length ? reported.reduce((a, b) => a + b, 0) / reported.length : 0;
+  const peakIndex = values.indexOf(peak);
   const pointLabel = (index: number) => {
     const item = values[index];
     if (item === null) return "无数据";
@@ -60,9 +125,10 @@ function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boo
 
   return <section className={styles.trend} aria-label="用量趋势" data-ag-spotlight="">
     <div className={styles.sectionHead}>
-      <h2><ChartColumnIncreasing size={17} aria-hidden="true" />{report.period === "day" ? "最近 7 天" : usagePeriods[report.period]}用量趋势</h2>
+      <h2><ChartSpline size={19} aria-hidden="true" />{report.period === "day" ? "最近 7 天" : usagePeriods[report.period]}用量趋势</h2>
       <div className={styles.inlineControls}>
         <div className="filters" role="group" aria-label="趋势指标">
+          <SelectionMarker selection={activeMetric} />
           {availableKeys.map((key) => (
             <button
               key={key}
@@ -83,30 +149,78 @@ function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boo
       </div>
     </div>
     {peak === null ? <p className="empty">这段时间暂无{metricLabels[activeMetric]}记录</p> : <>
-      <p className={styles.readout} aria-live="polite">
-        {point >= 0 && (
-          <>
-            <time dateTime={report.trend[point].date}>{shortDate(report.trend[point].date)}</time>
-            {" "}
-            <strong>{pointLabel(point)}</strong>
-            {" "}
-            {value === peak && peak > 0 && <span>{peakBadge}</span>}
-          </>
-        )}
-      </p>
-      <div className={styles.chart} style={{ "--zero": `${100 * -low / scale}%` } as CSSProperties}>
-        <div className={styles.axis} aria-hidden="true"><span>{axisFormatter(high)}</span><span>{axisFormatter(low)}</span></div>
-        <div className={styles.plot} style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }}>
+      <div className={styles.chartToolbar}>
+        <p className={styles.readout} aria-live="polite" aria-atomic="true">
+          {point >= 0 && (
+            <>
+              <time dateTime={report.trend[point].date}>{shortDate(report.trend[point].date)}</time>
+              {" "}
+              <strong>{pointLabel(point)}</strong>
+              {" "}
+              {value === peak && peak > 0 && <span>{peakBadge}</span>}
+            </>
+          )}
+        </p>
+        <div className={styles.tools}>
+          <button type="button" aria-label={bars ? "切换为折线图" : "切换为柱状图"} title={bars ? "折线图" : "柱状图"}
+            onClick={() => setBars(!bars)}>
+            {bars ? <ChartSpline size={17} aria-hidden="true" /> : <ChartColumnIncreasing size={17} aria-hidden="true" />}
+          </button>
+          <button type="button" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
+            <ScanLine size={15} aria-hidden="true" />统计详情<ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <div className={styles.disclosure} id={detailsId} aria-hidden={!expanded}>
+        <div>
+          <dl className={styles.stats}>
+            <div><dt>有记录</dt><dd>{reported.length} / {values.length} 天</dd></div>
+            <div><dt title="仅计算有记录的日期">日均{activeMetric === "tokens" ? " Tokens" : metricLabels[activeMetric]}</dt>
+              <dd>{activeMetric === "actualCost" ? `${currency} ${formatUsageCost(mean)}` : formatUsageCount(mean)}</dd>
+            </div>
+            <div><dt>峰值日期</dt><dd>{shortDate(report.trend[peakIndex].date)}</dd></div>
+          </dl>
+        </div>
+        {expanded && <RevealBeam />}
+      </div>
+      <div className={styles.chart}>
+        <div className={styles.axis} aria-hidden="true">
+          {ticks.map((tick, i) => <span key={i}>
+            {i === 0 || i === 4 || (tick !== ticks[i - 1] && tick !== ticks[i + 1]) ? tick : ""}
+          </span>)}
+        </div>
+        <div className={styles.plot} style={{ gridTemplateColumns: `repeat(${values.length}, minmax(0, 1fr))` }}
+          onPointerLeave={() => setHovered(null)} onBlur={() => setHovered(null)}>
+          {!bars && <AreaLine key={report.period + activeMetric + currency} values={values} high={high} low={low} />}
+          {low < 0 && <span className={styles.zero} style={{ top: `${100 * high / scale}%` }} />}
           {report.trend.map(({ date }, i) => {
             const amount = values[i];
             const label = `${date} · ${pointLabel(i)}`;
-            return <button key={date} type="button" aria-label={label} title={label} aria-pressed={date === inspected}
-              onClick={() => setInspected(date === inspected ? null : date)}>
+            const showDate = i === 0 || i === last || (i % stride === 0 && last - i >= stride * 0.7);
+            return <button key={date} type="button" aria-label={label} aria-pressed={date === inspected}
+              data-minor={i !== last && (i % (stride * 2) !== 0 || (i > 0 && last - i < stride * 1.4)) ? "" : undefined}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") setHovered(date); }}
+              onFocus={() => setHovered(date)}
+              onKeyDown={(event) => {
+                const target = event.key === "ArrowLeft" ? i - 1 : event.key === "ArrowRight" ? i + 1
+                  : event.key === "Home" ? 0 : event.key === "End" ? last : null;
+                if (target === null) return;
+                event.preventDefault();
+                event.currentTarget.parentElement?.querySelectorAll("button")[target]?.focus();
+              }}
+              onClick={() => { setHovered(null); setInspected(date === inspected ? null : date); }}>
               <span className={styles.track} aria-hidden="true">
-                {amount !== null && <span className={amount === peak && peak > 0 ? styles.peak : undefined}
-                  style={{ bottom: `${100 * (Math.min(0, amount) - low) / scale}%`, height: `${100 * Math.abs(amount) / scale}%` }} />}
+                {bars && amount !== null && <i key={report.period + activeMetric + currency} className={styles.bar}
+                  data-selected={point === i} style={{
+                    bottom: `${100 * (Math.min(0, amount) - low) / scale}%`,
+                    height: `${100 * Math.abs(amount) / scale}%`,
+                    transformOrigin: amount < 0 ? "top" : "bottom",
+                  }} />}
+                {!bars && amount !== null && (point === i || values.length <= 7 || (values[i - 1] == null && values[i + 1] == null)) &&
+                  <span className={point === i ? styles.peak : undefined}
+                    style={{ top: `${100 * (high - amount) / scale}%` }} />}
               </span>
-              <time dateTime={date}>{(values.length <= 7 || i === 0 || i === values.length - 1 || (i % 7 === 0 && i < values.length - 3)) && shortDate(date)}</time>
+              <time dateTime={date}>{showDate && shortDate(date)}</time>
             </button>;
           })}
         </div>
@@ -116,6 +230,7 @@ function Trend({ report, hasSub2Api }: { report: PeriodOverview; hasSub2Api: boo
         {report.trend.map(({ date }, index) => <option key={date} value={date}>{shortDate(date)} · {pointLabel(index)}</option>)}
       </select>}
     </>}
+    <UsageLeaders report={report} />
   </section>;
 }
 
@@ -131,7 +246,7 @@ function RankList({
   currency?: string;
 }) {
   const largest = Math.max(...rows.map(({ amount }) => Math.abs(amount)));
-  return <ol className={styles.ranks} aria-label={label}>
+  return <ol key={label + currency} className={styles.ranks} aria-label={label}>
     {rows.map(({ key, name, amount, requests, tokens, sourceKind }) => {
       const primaryTitle = metric === "actualCost" && currency
         ? `${currency} ${preciseCost.format(amount / SUB2API_MONEY_SCALE)}`
@@ -157,7 +272,7 @@ function RankList({
             {secondaryDisplay && <small>{secondaryDisplay}</small>}
           </span>
         </div>
-        <div className={styles.rankTrack} aria-hidden="true"><i style={{ width: `${largest ? Math.abs(amount) / largest * 100 : 0}%` }} /></div>
+        <div className={styles.rankTrack} aria-hidden="true"><i style={{ transform: `scaleX(${largest ? Math.abs(amount) / largest : 0})` }} /></div>
       </li>;
     })}
   </ol>;
@@ -183,6 +298,7 @@ function AccountRanking({ report, hasSub2Api }: { report: PeriodOverview; hasSub
     </div>
     <div className={styles.rankControls}>
       <div className="filters" role="group" aria-label="账户排行指标">
+        <SelectionMarker selection={activeMetric} />
         {availableKeys.map((key) => (
           <button
             key={key}
@@ -233,6 +349,7 @@ function ModelRanking({ report, hasSub2Api }: { report: PeriodOverview; hasSub2A
     </div>
     <div className={styles.rankControls}>
       <div className="filters" role="group" aria-label="模型排行指标">
+        <SelectionMarker selection={activeMetric} />
         {availableKeys.map((key) => (
           <button
             key={key}
@@ -328,8 +445,12 @@ export function UsageOverview({ usage, billing, resources, alerts }: { usage: Us
     {hasAnyUsage && <>
       <section className={styles.hero} aria-label="用量总览">
         <div className={styles.sectionHead}>
-          <h2>{usagePeriods[period]}用量总览</h2>
+          <div className={styles.range}>
+            <h2>用量概览</h2>
+            <span>{shortDate(report.start)}{report.end !== report.start && ` – ${shortDate(report.end)}`} · 北京时间</span>
+          </div>
           <div className={styles.periods} role="group" aria-label="总览周期">
+            <SelectionMarker selection={period} />
             {usage.periods.map((item) => (
               <button type="button" key={item.period} aria-pressed={period === item.period} onClick={() => setPeriod(item.period)}>
                 {usagePeriods[item.period]}
@@ -338,46 +459,47 @@ export function UsageOverview({ usage, billing, resources, alerts }: { usage: Us
           </div>
         </div>
         <dl className={styles.metrics}>
-          <div>
-            <dt>Tokens</dt>
+          <div onPointerMove={followSpotlight} data-ag-spotlight="">
+            <dt><Boxes size={19} aria-hidden="true" />Tokens 用量</dt>
             <dd title={report.tokens === null ? undefined : `${count.format(report.tokens)} Tokens`}>
-              {report.tokens === null ? "暂无数据" : formatUsageCount(report.tokens)}
+              {report.tokens === null ? "暂无数据" : <AnimatedCount value={report.tokens} />}
             </dd>
+            <Sparkline key={period} values={report.trend.map((day) => day.tokens)} />
           </div>
-          <div>
-            <dt>总请求数</dt>
+          <div onPointerMove={followSpotlight} data-ag-spotlight="">
+            <dt><Activity size={19} aria-hidden="true" />总请求数</dt>
             <dd title={report.requests?.toLocaleString("zh-CN")}>
-              {report.requests === null ? "暂无数据" : `${formatUsageCount(report.requests)} 次`}
+              {report.requests === null ? "暂无数据" : <AnimatedCount value={report.requests} suffix=" 次" />}
             </dd>
+            <Sparkline key={period} values={report.trend.map((day) => day.requests)} />
           </div>
           {hasSub2Api ? (
-            <div>
-              <dt>API 实扣{report.costs.length > 0 && costStatus && <small>{costStatus}</small>}</dt>
+            <div onPointerMove={followSpotlight} data-ag-spotlight="">
+              <dt><Coins size={19} aria-hidden="true" />API 实扣{report.costs.length > 0 && costStatus && <small>{costStatus}</small>}</dt>
               <dd>{!report.costs.length ? costStatus : hidden ? amountMask : report.costs.map(([unit, amount]) => (
-                <span key={unit}>{unit} {formatUsageCost(amount)}</span>
+                <span key={period + unit} className={styles.cost}>{unit} {formatUsageCost(amount)}</span>
               ))}</dd>
+              {showCosts && report.costs.length === 1 && <Sparkline key={period} values={report.trend.map((day) =>
+                day.costs.find(([unit]) => unit === report.costs[0][0])?.[1] ?? null
+              )} />}
             </div>
           ) : (
-            <div><dt>活跃来源</dt><dd>{report.activeSources.length}</dd></div>
+            <div onPointerMove={followSpotlight} data-ag-spotlight=""><dt><Layers3 size={19} aria-hidden="true" />活跃来源</dt><dd>{report.activeSources.length}</dd></div>
           )}
         </dl>
-        <UsageLeaders report={report} />
-        {showCosts && report.costs.some(([unit]) => unit === "USD") && <p className={styles.caption}>中转站按原始单位显示，账单每 1 USD 记作 ¥1。</p>}
-        <p className={styles.caption}>
-          {shortDate(report.start)}{report.end !== report.start && ` – ${shortDate(report.end)}`} · 北京时间
-          {report.activeSources.length > 0 && ` · ${report.activeSources.join(" / ")}`}
-        </p>
+        <div className={styles.scope}>
+          {report.activeSources.length > 0 && <span>数据来源 · {report.activeSources.join(" / ")}</span>}
+          {showCosts && report.costs.some(([unit]) => unit === "USD") && <span>中转站按原始单位显示，账单每 1 USD 记作 ¥1。</span>}
+        </div>
       </section>
-      <Trend key={period} report={report} hasSub2Api={showCosts} />
     </>}
     <Attention alerts={alerts} />
+    {hasAnyUsage && <>
+      <Trend report={report} hasSub2Api={showCosts} />
+      <ModelRanking report={report} hasSub2Api={showCosts} />
+    </>}
     <div className={styles.resources}>{resources}</div>
     <div id="monthly-bill" className={styles.billingBand}>{billing}</div>
-    {hasAnyUsage && (
-      <div className={styles.rankings}>
-        <AccountRanking report={report} hasSub2Api={showCosts} />
-        <ModelRanking report={report} hasSub2Api={showCosts} />
-      </div>
-    )}
+    {hasAnyUsage && <AccountRanking report={report} hasSub2Api={showCosts} />}
   </div>;
 }
