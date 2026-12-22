@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { RefreshCw } from "lucide-react";
 import { useApi } from "@/components/ClientPage";
 import { timestamp } from "@/components/RadarDetails";
@@ -17,7 +17,6 @@ export function ModelDial({ view }: { view: DialView }) {
   const snapshot = data?.snapshot;
   const board = modelDialBoards[view];
   const live = view === "status";
-  const old = snapshot?.view === "status" && data && Date.parse(data.fetchedAt) - Date.parse(snapshot.published) > 15 * 60_000;
   return <section className={s.stack} aria-label={board.label}>
     <div className={s.source}>
       <a className="text-link" href={`https://modeldial.com${board.path}`} target="_blank" rel="noopener noreferrer">
@@ -41,7 +40,7 @@ export function ModelDial({ view }: { view: DialView }) {
     {error && <p className="notice" role="alert">{error}{snapshot && " 下面保留上次读取的结果。"}</p>}
     {data?.fallback && !live && <p className="notice" role="status">来源暂时无法更新，当前显示上次成功读取的快照。</p>}
     {snapshot && (snapshot.view === "status"
-      ? <Monitor data={snapshot} outdated={Boolean(error || data.fallback || old)}/>
+      ? <Monitor data={snapshot} outdated={Boolean(error || data.fallback)}/>
       : <Benchmark data={snapshot}/>)}
   </section>;
 }
@@ -55,8 +54,20 @@ const signals: Record<string, string> = {
 };
 const percent = (value: number | null) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
 
+function useObservationExpired(published: string) {
+  const expiresAt = Date.parse(published) + 15 * 60_000;
+  const subscribe = useCallback((notify: () => void) => {
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) return () => {};
+    const timer = window.setTimeout(notify, remaining);
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+  return useSyncExternalStore(subscribe, () => Date.now() >= expiresAt, () => false);
+}
+
 function Monitor({ data, outdated }: { data: DialStatus; outdated: boolean }) {
-  const delayed = data.paused || data.stale || outdated;
+  const expired = useObservationExpired(data.published);
+  const delayed = data.paused || data.stale || outdated || expired;
   const limit = Math.max(0.1, ...data.services.flatMap(service => service.history.map(h => h.rate ?? 0)));
   return <>
     {delayed && <p role="status" className="notice">{data.paused ? "来源已暂停采集" : "监测已延迟"}，以下为历史观测。</p>}

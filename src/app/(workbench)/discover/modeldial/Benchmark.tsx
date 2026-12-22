@@ -9,6 +9,7 @@ import s from "./modeldial.module.css";
 
 const colors = ["var(--chart-blue)", "var(--chart-teal)", "var(--chart-orange)", "var(--chart-purple)"];
 const label = (row: DialRow) => [row.name, row.effort].filter(Boolean).join(" · ");
+const vendorLabel = (row: DialRow) => row.vendor || "未知厂商";
 
 function Radar({ axes, rows }: { axes: readonly string[]; rows: DialRow[] }) {
   function point(index: number, radius: number) {
@@ -112,14 +113,14 @@ export function Benchmark({ data }: { data: DialSnapshot }) {
   const [onlySelected, setOnlySelected] = useState(false);
   const selected = keys.flatMap(key => rows.filter(r => r.key === key));
   const ranked = rows.filter(r => r.rank != null);
-  const vendors = [...new Set(rows.map(r => r.vendor).filter(Boolean))].sort();
+  const vendors = view === "harness" ? [] : [...new Set(rows.map(vendorLabel))].sort();
   const columns = dialColumns(view);
   const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, "");
   const query = normalize(search);
   const custom = selected.length > 0;
   const selectOnly = custom && onlySelected;
-  const filtered = selectOnly ? selected : (allEfforts ? rows : ranked).filter(row =>
-    (!vendor || vendor === row.vendor) && normalize([row.name, row.model, row.vendor, row.effort].join(" ")).includes(query));
+  const filtered = selectOnly ? rows.filter(row => keys.includes(row.key)) : (allEfforts ? rows : ranked).filter(row =>
+    (!vendor || vendor === vendorLabel(row)) && normalize([row.name, row.model, row.vendor, row.effort].join(" ")).includes(query));
   const ordered = sortedRows(filtered, sort.column, sort.ascending);
   function toggle(key: string) {
     const current = selected.map(row => row.key);

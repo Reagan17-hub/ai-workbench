@@ -19,6 +19,16 @@ function sample(view: DialBoard, rank = 1, name = "GPT Example") {
     values.map(v => `<td>${v}</td>`).join("") + '</tr></tbody>';
 }
 
+const firstPrice = { id: "gpt-test", listOutPerM: 10, mult: 1.25, effOutPerM: 12.5, multRank: 1, ranked: true, truncated: false };
+function efficiencyAsset(ranked: (typeof firstPrice & { provider?: string })[]) {
+  const data = {
+    meta: { snapshotDate: "2026-12-01", rankedCount: ranked.length, unrankedCount: 1 },
+    ranked,
+    unranked: [{ ...firstPrice, id: "third", ranked: false, truncated: true }],
+  };
+  return `JSON.parse('${JSON.stringify(data)}')`;
+}
+
 const status = JSON.stringify({
   generatedAtUtc: "2026-12-01T12:00:00Z", collectionPaused: false,
   officialStatus: { codex: { health: "operational", freshness: "fresh" } },
@@ -82,19 +92,37 @@ describe("ModelDial published facts", () => {
     const paths = ["https://other.invalid/s.js", "/_next/static/chunks/../../no.js", "/_next/static/chunks/valid-a1.js"];
     expect(efficiencyAssets(JSON.stringify([1, paths, "TokenEfficiencyPage"]))).toEqual([paths[2]]);
     const preview = parseDialBoard("efficiency", sample("efficiency"));
-    const row = { id: "gpt-test", listOutPerM: 10, mult: 1.25, effOutPerM: 12.5, multRank: 1, ranked: true, truncated: false };
-    const data = {
-      meta: { snapshotDate: "2026-12-01", rankedCount: 2, unrankedCount: 1 },
-      ranked: [row, { ...row, id: "second", multRank: 2 }],
-      unranked: [{ ...row, id: "third", ranked: false, truncated: true }],
-    };
-    const asset = `JSON.parse('${JSON.stringify(data)}')`;
+    const asset = efficiencyAsset([firstPrice, { ...firstPrice, id: "second", multRank: 2 }]);
     const full = completeEfficiency(preview, asset);
     expect(full?.rows.map(r => r.name)).toEqual(["GPT Example", "second"]);
     expect(full?.references).toEqual([{ id: "third", truncated: true, mult: 1.25, effOutPerM: 12.5 }]);
     expect(() => completeEfficiency(preview, asset.replace("12-01", "12-02"))).toThrow();
     expect(() => completeEfficiency(preview, asset.replace('"rankedCount":2', '"rankedCount":3'))).toThrow();
     expect(completeEfficiency(preview, "unrelated chunk")).toBeNull();
+  });
+
+  it("checks both prices on later preview rows at display precision without recomputing effective cost", () => {
+    const preview = parseDialBoard("efficiency", sample("efficiency"));
+    preview.rows.push({ ...preview.rows[0], model: "second", key: "second", rank: 2, values: [1.03, 40, 41.11] });
+    const second = { ...firstPrice, id: "second", multRank: 2, mult: 1.03, listOutPerM: 40.004, effOutPerM: 41.108 };
+    const full = completeEfficiency(preview, efficiencyAsset([firstPrice, second]));
+    expect(full?.rows[1].values).toEqual([1.03, 40.004, 41.108]);
+    for (const field of ["listOutPerM", "effOutPerM"] as const) {
+      expect(() => completeEfficiency(preview, efficiencyAsset([firstPrice, { ...second, [field]: second[field] + 0.01 }]))).toThrow();
+    }
+  });
+
+  it("identifies model makers independently of the inference provider in both tables", () => {
+    const models = [
+      "muse-wonder", "muse-ember", "muse-ember-1.1", "muse-spark-1.2", "muse-spark-1.3",
+      "mimo-v2.6-pro", "mimo-v2.6-flash", "ergo-1.0", "unknown-model",
+    ];
+    const preview = parseDialBoard("efficiency", sample("efficiency", 1, "Muse Wonder").replace("gpt-test", "muse-wonder"));
+    expect(preview.rows[0].vendor).toBe("Meta");
+    const full = completeEfficiency(preview, efficiencyAsset(models.map((id, i) => ({
+      ...firstPrice, id, provider: "Google", multRank: i + 1,
+    }))));
+    expect(full?.rows.map(r => r.vendor)).toEqual(["Meta", "Meta", "Meta", "Meta", "Meta", "Xiaomi", "Xiaomi", "Amazon", ""]);
   });
 
   it("keeps official health separate from insufficient samples and preserves true zeroes", () => {
@@ -119,6 +147,28 @@ describe("ModelDial site cache and route", () => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
     rmSync(directory, { recursive: true, force: true });
+  });
+
+  it.each(["listOutPerM", "effOutPerM"] as const)("preserves the complete snapshot on a %s conflict, even at half size", async field => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const html = sample("efficiency") + '[1,["/_next/static/chunks/prices.js"],"TokenEfficiencyPage"]';
+    const second = { ...firstPrice, id: "second", multRank: 2 };
+    let asset = efficiencyAsset([firstPrice, second]);
+    const fetcher = vi.fn(async (url: string) => ({
+      url, status: 200, contentType: "text/html", body: url.endsWith(".js") ? asset : html,
+    }));
+    const first = await readModelDial("efficiency", fetcher);
+    expect(first.snapshot).toMatchObject({ rows: [{ values: [1.25, 10, 12.5] }, { model: "second" }] });
+    vi.advanceTimersByTime(3_600_001);
+    asset = efficiencyAsset([{ ...firstPrice, [field]: 80 }, second]);
+    expect(await readModelDial("efficiency", fetcher)).toEqual({ ...first, fallback: true });
+    expect(await readModelDial("efficiency", fetcher)).toEqual({ ...first, fallback: true });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+
+    // Without a retained complete snapshot, use only the labelled source preview.
+    vi.advanceTimersByTime(31 * 86_400_000);
+    const cold = await readModelDial("efficiency", fetcher);
+    expect(cold.snapshot).toEqual(parseDialBoard("efficiency", html));
   });
 
   it("uses one fetch for concurrent readers and keeps good data on parse failure", async () => {

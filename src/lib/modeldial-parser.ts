@@ -25,6 +25,19 @@ function duration(cell: string) {
   return Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0) + Number(match[3] ?? 0) / 60;
 }
 
+// ModelDial's provider can be a third-party inference host. Use model families
+// for IDs that omit the maker prefix, and leave unrecognized makers unset.
+function dialVendor(model: string, name: string) {
+  if (/^muse-(?:wonder|ember|spark)\b/i.test(model)) return "Meta";
+  if (/^mimo-v\d/i.test(model)) return "Xiaomi";
+  if (/^ergo-\d/i.test(model)) return "Amazon";
+  if (/^devin\//i.test(model)) return "Devin";
+  if (/^sensenova\//i.test(model)) return "SenseNova";
+  if (/^longcat-\d/i.test(model)) return "LongCat";
+  if (/^ling-\d/i.test(model)) return "Ant Ling";
+  return inferVendorName(null, model) || inferVendorName(null, name);
+}
+
 // Read the published table, including ties. The standalone JSON downloads can
 // describe a different scoring policy (especially Harness) or an earlier batch.
 function parseRow(view: DialBoard, attrs: string, html: string): DialRow {
@@ -34,7 +47,7 @@ function parseRow(view: DialBoard, attrs: string, html: string): DialRow {
   const efficiency = view === "efficiency";
   const name = identifier.parse(efficiency ? plain(cells[1]) :
     cells[1].match(/<strong>(?:<(?:a|button)\b[^>]*>)?([^<]+)/)?.[1]);
-  const vendor = view === "harness" ? "" : inferVendorName(null, model) || inferVendorName(null, name);
+  const vendor = view === "harness" ? "" : dialVendor(model, name);
   const timed = view === "coding" || view === "intelligence";
   const effort = timed ? cells[1].match(/class="effort-label">([^<]+)/)?.[1] ?? "" : "";
   const key = html.match(/\bdata-key="([^"]+)"/)?.[1] ?? model;
@@ -154,15 +167,22 @@ export function completeEfficiency(preview: DialSnapshot, asset: string): DialSn
   const raw = asset.match(/JSON\.parse\('(\{"meta":\{"snapshotDate":[^']+)'\)/)?.[1];
   if (!raw) return null;
   const { meta, ranked, unranked } = efficiencyData.parse(JSON.parse(raw));
+  // The page displays both prices to two decimals. The rounded multiplier
+  // cannot reproduce the effective price, so check each published value.
+  const matchesPreview = preview.rows.every((row, i) => {
+    const item = ranked[i];
+    return item?.id === row.model && item.multRank === row.rank && item.mult === row.values[0] &&
+      Number(item.listOutPerM.toFixed(2)) === row.values[1] &&
+      Number(item.effOutPerM.toFixed(2)) === row.values[2];
+  });
   if (meta.snapshotDate !== preview.published || meta.rankedCount !== ranked.length ||
       meta.unrankedCount !== unranked.length || new Set(ranked.map(r => r.id)).size !== ranked.length ||
-      ranked.some((r, i) => r.multRank !== i + 1 || r.truncated) ||
-      preview.rows.some((r, i) => ranked[i]?.id !== r.model || ranked[i].mult !== r.values[0])) {
+      ranked.some((r, i) => r.multRank !== i + 1 || r.truncated) || !matchesPreview) {
     throw new Error("Token 效率数据与页面批次不符");
   }
   const rows = ranked.map((row, i) => ({
     key: row.id, model: row.id, name: preview.rows[i]?.name ?? row.id,
-    vendor: inferVendorName(null, row.id), rank: row.multRank, effort: "",
+    vendor: dialVendor(row.id, preview.rows[i]?.name ?? row.id), rank: row.multRank, effort: "",
     values: [row.mult, row.listOutPerM, row.effOutPerM],
   }));
   return { ...preview, rows, references: unranked };

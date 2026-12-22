@@ -37,7 +37,8 @@ async function fetchSnapshot(view: DialView, fetcher: typeof fetchPublicUrl) {
 // sessions should never result in one upstream request per signed-in member.
 async function load(view: DialView, fetcher: typeof fetchPublicUrl): Promise<DialResponse> {
   const live = view === "status";
-  const cacheKey = "v2:" + view;
+  // Earlier efficiency snapshots were cached without validating the prices.
+  const cacheKey = (view === "efficiency" ? "v3:" : "v2:") + view;
   const previous = readSiteAiCache<DialResponse["snapshot"]>("modeldial", cacheKey);
   const age = previous ? Date.now() - Date.parse(previous.createdAt) : Infinity;
   const ttl = (live ? 5 : 60) * minute;
@@ -49,6 +50,10 @@ async function load(view: DialView, fetcher: typeof fetchPublicUrl): Promise<Dia
   if (!readSiteAiCache("modeldial", backoffKey)) {
     try {
       const snapshot = await fetchSnapshot(view, fetcher);
+      if (snapshot.view === "efficiency" && !snapshot.references &&
+          previous?.data.view === "efficiency" && previous.data.references) {
+        throw new Error("仅有首屏数据，保留完整的 Token 效率快照");
+      }
       if (previous && (Date.parse(snapshot.published) < Date.parse(previous.data.published) ||
         (snapshot.view !== "status" && previous.data.view !== "status" && snapshot.rows.length < previous.data.rows.length / 2))) {
         throw new Error("来源快照回退或不完整");
