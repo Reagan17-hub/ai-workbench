@@ -8,6 +8,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: readonly ReleaseNote[] = [
   {
+    id: 39,
+    version: "0.1.39",
+    publishedAt: "2026-12-22T17:44:48+08:00",
+    title: "AI 发现新增「模型实测」",
+    changes: [
+      { title: "按任务选模型", description: "在「AI 发现 → 模型实测」查看 ModelDial 的编程能力、自主执行、文本能力、抗幻觉和 Harness 五类榜单。点击表格左侧的加号，可在同一榜单内对比最多 4 项。" },
+      { title: "比较思考档位和输出成本", description: "在编程榜勾选「全部档位」，可对比同一模型在不同思考深度下的表现。「Token 效率」可估算完成同等任务的输出费用，包含思考 Token，不含输入和缓存费用。" },
+      { title: "查看服务状态", description: "「降智监测」分别展示 Claude Code、Codex 和 Gemini 的官方服务状态与 ModelDial 的独立观测。数据延迟时，页面会标明当前展示的是历史观测。" },
+    ],
+  },
+  {
     id: 38,
     version: "0.1.38",
     publishedAt: "2026-12-21T23:46:49+08:00",
