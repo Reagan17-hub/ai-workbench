@@ -6,6 +6,13 @@ import { AmountsPrivacyProvider, HomePrivacy, useAmountsHidden, useAmountsHidden
 import { SubscriptionsPanel } from "./SubscriptionsPanel";
 import { ResourceBoard } from "./ResourceBoard";
 import { UsageOverview } from "./UsageOverview";
+import { ModelEfficiency } from "./ModelEfficiency";
+import { SiteModelBoard } from "./SiteModelBoard";
+import { Sub2ApiDetails } from "./Sub2ApiUsage";
+import { DshSnapshot } from "./DshSnapshot";
+import { PiSnapshot } from "./PiSnapshot";
+import { WorkbuddySnapshot } from "./WorkbuddySnapshot";
+import type { AnalyticsDay } from "@/lib/usage-analytics";
 import { emptyResources, type Resources } from "@/lib/resources";
 import type { Subscription } from "@/lib/types";
 import { minorToCost, summarizeBill, type MonthBill } from "@/lib/finance";
@@ -123,4 +130,74 @@ it("provides both the boolean and the control from AmountsPrivacyProvider", () =
   expect(booleanHidden).toBe(true);
   expect(typeof control?.toggle).toBe("function");
   expect(typeof control?.setHidden).toBe("function");
+});
+
+it("masks model cost and per-million cost in the usage model breakdown", () => {
+  const scaled = 14_783_000_000; // 147.83 at SUB2API_MONEY_SCALE
+  const days: AnalyticsDay[] = [{
+    date: "2026-12-15", sampledAt: "", currency: "USD", actualCost: scaled, tokens: 1_000_000, requests: 10,
+    modelsCurrent: true, modelsCheckedOn: "2026-12-15",
+    models: [{ model: "example", currency: "USD", tokens: 1_000_000, requests: 10, actualCost: scaled,
+      inputTokens: null, outputTokens: 0, cacheCreationTokens: null, cacheReadTokens: 0 }],
+  }];
+  const panel = createElement(ModelEfficiency, {
+    days, selected: null, metric: "actualCost", currency: "USD", clear: () => {},
+  });
+  const render = (value: boolean) => renderToStaticMarkup(createElement(HomePrivacy, { value }, panel));
+  expect(render(false)).toContain("147.83");
+  const hidden = render(true);
+  expect(hidden).not.toContain("147.83");
+  expect(hidden).toContain("••••");
+  expect(hidden).toContain("example");
+});
+
+it("masks Sub2API key totals and daily actual cost in account details", () => {
+  const usage = {
+    status: "ok" as const, sampledAt: null,
+    snapshot: {
+      currency: "USD", walletBalance: null, today: null,
+      total: { requests: 10, tokens: 1000, actualCost: 14_783_000_000 },
+      days: [{ date: "2026-12-15", requests: 3, tokens: 300, actualCost: 6_739_000_000 }],
+    },
+  };
+  const panel = createElement(Sub2ApiDetails, { usage });
+  const render = (value: boolean) => renderToStaticMarkup(createElement(HomePrivacy, { value }, panel));
+  const visible = render(false);
+  expect(visible).toContain("147.83");
+  expect(visible).toContain("67.39");
+  const hidden = render(true);
+  expect(hidden).not.toContain("147.83");
+  expect(hidden).not.toContain("67.39");
+  expect(hidden).toContain("••••");
+});
+
+it("masks estimated spend and credits in the connector detail snapshots", () => {
+  const sampledAt = "2026-12-15T00:00:00.000Z";
+  const now = Date.parse(sampledAt);
+  const common = { version: 1, mode: "local", sampledAt, eventId: "fixture", deviceId: "test" } as const;
+  const base = { windowDays: 7, sessionsScanned: 1, sessionsIncluded: 1, sessionsIgnored: 0, allowedProviders: [], ignoredProviders: [] };
+  const panels = [
+    createElement(DshSnapshot, { now, report: { ...common, summary: { ...base, estimatedCostTodayCny: 27.17, estimatedCostWindowCny: 74.21 } } }),
+    createElement(PiSnapshot, { now, report: { ...common, mode: "mock", summary: { ...base, estimatedCostTodayUsd: 94.32, estimatedCostWindowUsd: 123.69 } } }),
+    createElement(WorkbuddySnapshot, { now, report: { ...common, quota: { planLabel: null, creditsToday: 87.63, creditsWindow: 97.65, windowDays: 7, contextTokens: null, contextWindow: null } } }),
+  ];
+  for (const panel of panels) {
+    const render = (value: boolean) => renderToStaticMarkup(createElement(HomePrivacy, { value }, panel));
+    const visible = render(false);
+    const hidden = render(true);
+    for (const amount of ["27.17", "74.21", "94.32", "123.69", "87.63", "97.65"]) {
+      if (visible.includes(amount)) expect(hidden).not.toContain(amount);
+    }
+    expect(hidden).toContain("••••");
+  }
+});
+
+it("disables the site model board cost metrics while amounts are hidden", () => {
+  const render = (value: boolean) => renderToStaticMarkup(
+    createElement(HomePrivacy, { value }, createElement(SiteModelBoard)),
+  );
+  expect(render(false)).not.toContain("金额隐藏中");
+  const hidden = render(true);
+  expect(hidden).toContain("金额隐藏中：API 实扣与估算费用指标已停用");
+  expect(hidden).toContain("金额隐藏中，显示金额后可查看");
 });
