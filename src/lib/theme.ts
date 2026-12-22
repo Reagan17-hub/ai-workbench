@@ -41,8 +41,95 @@ export function resolveAppliedTheme(value: unknown): AppliedThemeId {
   return normalizeTheme(value) === "black-orange" ? "black-orange" : "classic";
 }
 
+export interface ThemeState {
+  theme: AppliedThemeId;
+  saving: boolean;
+  /** 每次发起主题切换递增，供 UI 区分当前切换与已被覆盖的旧错误。 */
+  version: number;
+}
+
+export interface SwitchThemeResult {
+  changed: boolean;
+  theme: AppliedThemeId;
+  /** 本次请求落盘前或完成后已被更新的切换覆盖。 */
+  superseded: boolean;
+}
+
+const SERVER_THEME_STATE: ThemeState = { theme: "classic", saving: false, version: 0 };
+
+const themeListeners = new Set<() => void>();
+let domObserver: MutationObserver | null = null;
+let cachedThemeState: ThemeState = SERVER_THEME_STATE;
+let isSavingTheme = false;
+let themeSwitchVersion = 0;
+let committedTheme: AppliedThemeId = "classic";
+let pendingTarget: AppliedThemeId | null = null;
+let activeSaveDrain: Promise<void> | null = null;
+
+interface ThemeSaveWaiter {
+  target: AppliedThemeId;
+  resolve: (result: SwitchThemeResult) => void;
+  reject: (error: unknown) => void;
+}
+let pendingWaiters: ThemeSaveWaiter[] = [];
+
+function emitThemeChange(): void {
+  getThemeState();
+  for (const listener of [...themeListeners]) {
+    listener();
+  }
+}
+
+/** 服务端渲染用的稳定快照，供 useSyncExternalStore 的 getServerSnapshot 使用。 */
+export function getServerThemeState(): ThemeState {
+  return SERVER_THEME_STATE;
+}
+
+/** 读取当前共享主题状态（引用稳定，供 useSyncExternalStore 直接订阅）。 */
+export function getThemeState(): ThemeState {
+  const theme = currentDocumentTheme();
+  if (
+    cachedThemeState.theme !== theme ||
+    cachedThemeState.saving !== isSavingTheme ||
+    cachedThemeState.version !== themeSwitchVersion
+  ) {
+    cachedThemeState = { theme, saving: isSavingTheme, version: themeSwitchVersion };
+  }
+  return cachedThemeState;
+}
+
 /**
- * 把主题应用到 <html>。经典移除 data-theme 属性以保持原样；
+ * 订阅主题状态变化。设置页与指令面板共享此状态源；
+ * 同时在浏览器端观察 <html data-theme>，避免外部改写与 UI 脱节。
+ */
+export function subscribeTheme(listener: () => void): () => void {
+  themeListeners.add(listener);
+  if (
+    themeListeners.size === 1 &&
+    typeof document !== "undefined" &&
+    typeof MutationObserver !== "undefined"
+  ) {
+    domObserver = new MutationObserver(() => {
+      if (cachedThemeState.theme !== currentDocumentTheme()) {
+        emitThemeChange();
+      }
+    });
+    domObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+  return () => {
+    themeListeners.delete(listener);
+    if (themeListeners.size === 0 && domObserver) {
+      domObserver.disconnect();
+      domObserver = null;
+    }
+  };
+}
+
+/**
+ * 把主题应用到 <html> 并通知所有订阅者。经典移除 data-theme 属性以保持原样；
  * liquid-glass 在 #41 不应用（等同经典）。
  */
 export function applyThemeToDocument(theme: ThemeId): void {
@@ -53,6 +140,7 @@ export function applyThemeToDocument(theme: ThemeId): void {
   } else {
     document.documentElement.setAttribute("data-theme", applied);
   }
+  emitThemeChange();
 }
 
 /** 读取当前文档实际应用的主题；服务端渲染或无属性时为经典。 */
@@ -82,4 +170,82 @@ export async function saveThemePreference(theme: AppliedThemeId): Promise<void> 
     }
     throw new Error(message);
   }
+}
+
+async function drainThemeSaves(): Promise<void> {
+  try {
+    while (pendingTarget !== null) {
+      const target = pendingTarget;
+      const waiters = pendingWaiters;
+      pendingTarget = null;
+      pendingWaiters = [];
+      try {
+        await saveThemePreference(target);
+        committedTheme = target;
+        const superseded = pendingTarget !== null;
+        for (const waiter of waiters) {
+          waiter.resolve({ changed: true, theme: target, superseded });
+        }
+      } catch (cause) {
+        if (pendingTarget !== null) {
+          // 已有更新的切换覆盖本次请求，不回滚页面也不误报旧请求失败。
+          for (const waiter of waiters) {
+            waiter.resolve({ changed: true, theme: target, superseded: true });
+          }
+        } else {
+          applyThemeToDocument(committedTheme);
+          for (const waiter of waiters) {
+            waiter.reject(cause);
+          }
+        }
+      }
+    }
+  } finally {
+    isSavingTheme = false;
+    activeSaveDrain = null;
+    emitThemeChange();
+  }
+}
+
+/**
+ * 统一的主题切换入口（供设置页与指令面板共用）：
+ * 1. 立即乐观更新 <html data-theme> 并同步通知所有订阅者；
+ * 2. 串行持久化到 /api/settings，避免快速交替切换时乱序覆盖；
+ * 3. 若保存失败且无更新切换覆盖，自动回滚 DOM 与订阅状态到最后一次成功保存的主题。
+ */
+export function switchThemePreference(next: AppliedThemeId): Promise<SwitchThemeResult> {
+  const current = currentDocumentTheme();
+  if (next === current) {
+    return Promise.resolve({ changed: false, theme: next, superseded: false });
+  }
+  if (!isSavingTheme) {
+    committedTheme = current;
+    isSavingTheme = true;
+  }
+  themeSwitchVersion += 1;
+
+  // 若队列中已有尚未发出的旧目标，标记为已被新切换覆盖，避免 Promise 悬挂。
+  if (pendingWaiters.length > 0) {
+    const staleWaiters = pendingWaiters;
+    pendingWaiters = [];
+    for (const waiter of staleWaiters) {
+      waiter.resolve({ changed: true, theme: waiter.target, superseded: true });
+    }
+  }
+
+  pendingTarget = next;
+  const result = new Promise<SwitchThemeResult>((resolve, reject) => {
+    pendingWaiters.push({ target: next, resolve, reject });
+  });
+
+  if (typeof document !== "undefined") {
+    applyThemeToDocument(next);
+  } else {
+    emitThemeChange();
+  }
+
+  if (!activeSaveDrain) {
+    activeSaveDrain = drainThemeSaves();
+  }
+  return result;
 }

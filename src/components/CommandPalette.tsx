@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   Blocks, Bot, ChartNoAxesCombined, Compass, Eye, EyeOff, LayoutDashboard, MoonStar,
@@ -9,7 +9,13 @@ import {
 import { useAmountsHiddenControl } from "@/components/HomePrivacy";
 import { useToast } from "@/components/ToastProvider";
 import { filterCommands, type PaletteCommand } from "@/lib/command-palette";
-import { applyThemeToDocument, currentDocumentTheme, saveThemePreference } from "@/lib/theme";
+import {
+  getServerThemeState,
+  getThemeState,
+  subscribeTheme,
+  switchThemePreference,
+  type AppliedThemeId,
+} from "@/lib/theme";
 import styles from "./CommandPalette.module.css";
 
 interface Command extends PaletteCommand {
@@ -22,6 +28,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const router = useRouter();
   const toast = useToast();
   const { hidden, toggle } = useAmountsHiddenControl();
+  const { theme: currentTheme } = useSyncExternalStore(
+    subscribeTheme,
+    getThemeState,
+    getServerThemeState,
+  );
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,19 +63,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       onClose();
       router.push(href);
     };
-    const switchTheme = (theme: "classic" | "black-orange", label: string) => () => {
+    const switchTheme = (theme: AppliedThemeId, label: string) => () => {
       onClose();
-      let previous: "classic" | "black-orange";
-      try {
-        previous = currentDocumentTheme();
-        if (previous === theme) return;
-        applyThemeToDocument(theme);
-      } catch {
-        toast.error(`切换到${label}失败`);
-        return;
-      }
-      void saveThemePreference(theme).catch(() => {
-        applyThemeToDocument(previous);
+      void switchThemePreference(theme).catch(() => {
         toast.error(`切换到${label}失败，已恢复原主题`);
       });
     };
@@ -91,10 +92,24 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           onClose();
         },
       },
-      { id: "theme-classic", label: "切换到经典主题", keywords: "theme 主题 经典 classic 浅色", hint: "动作", Icon: Sun, run: switchTheme("classic", "经典主题") },
-      { id: "theme-black-orange", label: "切换到黑色橙红主题", keywords: "theme 主题 黑色 橙红 black orange 深色", hint: "动作", Icon: MoonStar, run: switchTheme("black-orange", "黑色橙红主题") },
+      {
+        id: "theme-classic",
+        label: "切换到经典主题",
+        keywords: "theme 主题 经典 classic 浅色",
+        hint: currentTheme === "classic" ? "当前使用" : "动作",
+        Icon: Sun,
+        run: switchTheme("classic", "经典主题"),
+      },
+      {
+        id: "theme-black-orange",
+        label: "切换到黑色橙红主题",
+        keywords: "theme 主题 黑色 橙红 black orange 深色",
+        hint: currentTheme === "black-orange" ? "当前使用" : "动作",
+        Icon: MoonStar,
+        run: switchTheme("black-orange", "黑色橙红主题"),
+      },
     ];
-  }, [hidden, onClose, router, toast, toggle]);
+  }, [currentTheme, hidden, onClose, router, toast, toggle]);
 
   const filtered = filterCommands(commands, query);
   const active = filtered.length ? Math.min(activeIndex, filtered.length - 1) : -1;

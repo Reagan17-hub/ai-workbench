@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AdminProvider } from "@/components/AdminContext";
@@ -13,7 +13,7 @@ import { ToastProvider } from "@/components/ToastProvider";
 import { SelectionMarker } from "@/components/WorkbenchMotion";
 import { WorkbenchBrand } from "@/components/WorkbenchBrand";
 import { activeWorkspace, primaryWorkspaces, PROJECT_GITHUB_ISSUES_URL, PROJECT_GITHUB_PULLS_URL, PROJECT_GITHUB_REPO, PROJECT_GITHUB_URL, workspaces } from "@/lib/navigation";
-import { ChartNoAxesCombined, Trophy, Blocks, Bot, Compass, ExternalLink, Eye, EyeOff, LayoutDashboard, LogOut, MessageSquarePlus, Search, Settings2, Shield, UsersRound, Wallet } from "lucide-react";
+import { ChartNoAxesCombined, Trophy, Blocks, Bot, Compass, ExternalLink, Eye, EyeOff, LayoutDashboard, LogOut, MessageSquarePlus, MoreHorizontal, Search, Settings2, Shield, UsersRound, Wallet } from "lucide-react";
 import paletteStyles from "@/components/CommandPalette.module.css";
 
 const icons = { home: LayoutDashboard, ai: Bot, finance: Wallet, discover: Compass, team: UsersRound };
@@ -80,12 +80,22 @@ function SessionPrivacyButtons({ onOpenPalette }: { onOpenPalette: () => void })
   </>;
 }
 
-export function AppShell({ children, username, teamAlias, userId, isAdmin = false }: { children: React.ReactNode; username: string; teamAlias: string; userId: number; isAdmin?: boolean }) {
+export function AppShell({ children, username, teamAlias, userId, isAdmin = false }: { children?: React.ReactNode; username: string; teamAlias: string; userId: number; isAdmin?: boolean }) {
   const pathname = usePathname();
   const active = activeWorkspace(pathname);
   const [signingOut, setSigningOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [lastPathname, setLastPathname] = useState(pathname);
+  const moreWrapRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const moreMenuId = `shell-more-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+  if (pathname !== lastPathname) {
+    setLastPathname(pathname);
+    if (moreOpen) setMoreOpen(false);
+  }
 
   // Global Ctrl/⌘+K toggles the command palette, including while typing in a
   // field (matching the prototype); preventDefault keeps browsers from
@@ -94,12 +104,35 @@ export function AppShell({ children, username, teamAlias, userId, isAdmin = fals
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setMoreOpen(false);
         setPaletteOpen((value) => !value);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!moreWrapRef.current?.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMoreOpen(false);
+        moreButtonRef.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
 
   async function handleLogout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -182,6 +215,75 @@ export function AppShell({ children, username, teamAlias, userId, isAdmin = fals
                   <span className="shell-identity"><strong>{teamAlias || username}</strong><small>{isAdmin ? "站长 · 设置" : "个人设置"}</small></span><Settings2 size={17} aria-hidden="true" />
                 </Link>
                 <form action="/api/auth/logout" method="post" onSubmit={handleLogout}><button className="button shell-switch" type="submit" disabled={signingOut} title="退出当前账号并切换登录用户" aria-label="退出并切换账号"><LogOut size={16} /><span>{signingOut ? "正在退出…" : "切换账号"}</span></button></form>
+                <div className="shell-more-wrap" ref={moreWrapRef}>
+                  <button
+                    ref={moreButtonRef}
+                    type="button"
+                    className="button small shell-more-btn"
+                    aria-label="更多操作"
+                    title={isAdmin ? "更多操作（指令面板、管理后台、反馈与 GitHub）" : "更多操作（指令面板、反馈与 GitHub）"}
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    aria-controls={moreMenuId}
+                    aria-current={isAdmin && pathname === "/settings/admin" ? "location" : undefined}
+                    onClick={() => setMoreOpen((open) => !open)}
+                  >
+                    <MoreHorizontal size={18} aria-hidden="true" />
+                    <span>更多</span>
+                  </button>
+                  {moreOpen && (
+                    <div id={moreMenuId} className="shell-more-menu" role="menu" aria-label="更多操作">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="shell-more-item"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          setPaletteOpen(true);
+                        }}
+                      >
+                        <Search size={17} aria-hidden="true" />
+                        <span>指令面板</span>
+                      </button>
+                      {isAdmin && (
+                        <Link
+                          href="/settings/admin"
+                          role="menuitem"
+                          className="shell-more-item"
+                          aria-current={pathname === "/settings/admin" ? "page" : undefined}
+                          onClick={() => setMoreOpen(false)}
+                        >
+                          <Shield size={17} aria-hidden="true" />
+                          <span>站长管理后台</span>
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="shell-more-item"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          setFeedbackOpen(true);
+                        }}
+                      >
+                        <MessageSquarePlus size={17} aria-hidden="true" />
+                        <span>意见反馈</span>
+                      </button>
+                      <a
+                        href={PROJECT_GITHUB_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        role="menuitem"
+                        className="shell-more-item"
+                        onClick={() => setMoreOpen(false)}
+                      >
+                        <GitHubMark size={17} />
+                        <span>GitHub 仓库</span>
+                        <ExternalLink size={13} className="shell-more-ext" aria-hidden="true" />
+                      </a>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </header>

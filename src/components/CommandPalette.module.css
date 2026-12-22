@@ -127,28 +127,15 @@
 }
 
 /* Shell-session buttons (指令 / 金额眼睛). Desktop rail shows the label;
-   globals.css already hides .button spans in the narrow rail and on mobile,
-   leaving icon-only buttons. Shrink ours a little on small screens so the
-   brand row never overflows. */
+   globals.css hides button labels in the narrow rail and on mobile, and folds
+   secondary actions into the header "more" menu at <=640px so every visible
+   control keeps a full 44px touch target without horizontal overflow. */
 .sessionBtn kbd {
   margin-left: 6px;
 }
 
 @media (max-width: 760px) {
-  .sessionBtn {
-    width: 40px;
-    min-width: 40px;
-    padding: 0;
-  }
-
   .overlay {
     padding-top: 64px;
-  }
-}
-
-@media (max-width: 420px) {
-  .sessionBtn {
-    width: 36px;
-    min-width: 36px;
   }
 }

@@ -5,9 +5,10 @@ import { Check, Palette } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { useAmountsHiddenControl } from "@/components/HomePrivacy";
 import {
-  applyThemeToDocument,
-  currentDocumentTheme,
-  saveThemePreference,
+  getServerThemeState,
+  getThemeState,
+  subscribeTheme,
+  switchThemePreference,
   type AppliedThemeId,
   type ThemeId,
 } from "@/lib/theme";
@@ -68,38 +69,33 @@ function ThemePreview({ previewClass }: { previewClass: string }) {
   );
 }
 
-// <html data-theme> 由服务端 layout 写入、切换时由 applyThemeToDocument 更新，
-// 本组件不需要订阅变更，挂载时读一次即可。
-const subscribeDocumentTheme = () => () => {};
-const serverDocumentTheme = (): AppliedThemeId => "classic";
-
 export function ThemeSettingsSection() {
   const toast = useToast();
   const { hidden: amountsHidden, setHidden: setAmountsHidden } = useAmountsHiddenControl();
-  // SSR 快照为经典，挂载后与 <html data-theme> 同步；本地乐观选择用 override 覆盖。
-  const documentTheme = useSyncExternalStore(subscribeDocumentTheme, currentDocumentTheme, serverDocumentTheme);
-  const [override, setOverride] = useState<AppliedThemeId | null>(null);
-  const theme = override ?? documentTheme;
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  // 与指令面板订阅同一份主题状态，双方切换（含保存失败回滚）均实时同步。
+  const { theme, saving, version } = useSyncExternalStore(
+    subscribeTheme,
+    getThemeState,
+    getServerThemeState,
+  );
+  const [failed, setFailed] = useState<{ version: number; message: string } | null>(null);
+  const error = failed && failed.version === version ? failed.message : "";
 
   async function selectTheme(next: AppliedThemeId, name: string) {
     if (saving || next === theme) return;
-    const previous = theme;
-    setError("");
-    setSaving(true);
-    // 乐观切换：立即生效，保存失败再回滚。
-    applyThemeToDocument(next);
-    setOverride(next);
+    setFailed(null);
+    const pending = switchThemePreference(next);
+    const startedVersion = getThemeState().version;
     try {
-      await saveThemePreference(next);
-      toast.success(`已切换为「${name}」主题，将同步到你的其他设备`);
+      const result = await pending;
+      if (result.changed && !result.superseded) {
+        toast.success(`已切换为「${name}」主题，将同步到你的其他设备`);
+      }
     } catch (cause) {
-      applyThemeToDocument(previous);
-      setOverride(previous);
-      setError(cause instanceof Error ? cause.message : "主题保存失败，已恢复之前的主题");
-    } finally {
-      setSaving(false);
+      setFailed({
+        version: startedVersion,
+        message: cause instanceof Error ? cause.message : "主题保存失败，已恢复之前的主题",
+      });
     }
   }
 
