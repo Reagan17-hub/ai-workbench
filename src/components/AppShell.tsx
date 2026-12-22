@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AdminProvider } from "@/components/AdminContext";
+import { CommandPalette } from "@/components/CommandPalette";
+import { AmountsPrivacyProvider, useAmountsHiddenControl } from "@/components/HomePrivacy";
 import { AntigravityCursorMount } from "@/components/AntigravityCursor";
 import { FeedbackModal } from "@/components/FeedbackModal";
 import { ReleaseNotice } from "@/components/ReleaseNotice";
@@ -11,7 +13,8 @@ import { ToastProvider } from "@/components/ToastProvider";
 import { SelectionMarker } from "@/components/WorkbenchMotion";
 import { WorkbenchBrand } from "@/components/WorkbenchBrand";
 import { activeWorkspace, primaryWorkspaces, PROJECT_GITHUB_ISSUES_URL, PROJECT_GITHUB_PULLS_URL, PROJECT_GITHUB_REPO, PROJECT_GITHUB_URL, workspaces } from "@/lib/navigation";
-import { ChartNoAxesCombined, Trophy, Blocks, Bot, Compass, ExternalLink, LayoutDashboard, LogOut, MessageSquarePlus, Settings2, Shield, UsersRound, Wallet } from "lucide-react";
+import { ChartNoAxesCombined, Trophy, Blocks, Bot, Compass, ExternalLink, Eye, EyeOff, LayoutDashboard, LogOut, MessageSquarePlus, Search, Settings2, Shield, UsersRound, Wallet } from "lucide-react";
+import paletteStyles from "@/components/CommandPalette.module.css";
 
 const icons = { home: LayoutDashboard, ai: Bot, finance: Wallet, discover: Compass, team: UsersRound };
 const mobileLabels = { home: "总览", ai: "账户", finance: "账单", discover: "发现", team: "团队" };
@@ -45,11 +48,58 @@ function GitHubMark({ size = 15 }: { size?: number }) {
   );
 }
 
-export function AppShell({ children, username, teamAlias, isAdmin = false }: { children: React.ReactNode; username: string; teamAlias: string; isAdmin?: boolean }) {
+// Rendered inside AmountsPrivacyProvider so the eye button shares state with
+// the home eye, the command palette and the settings switch.
+function SessionPrivacyButtons({ onOpenPalette }: { onOpenPalette: () => void }) {
+  const { hidden, toggle } = useAmountsHiddenControl();
+  return <>
+    <button
+      type="button"
+      className={`button small shell-palette-btn ${paletteStyles.sessionBtn}`}
+      data-ag-magnetic="0.14"
+      onClick={onOpenPalette}
+      aria-haspopup="dialog"
+      title="打开指令面板（Ctrl/⌘+K）"
+      aria-label="打开指令面板"
+    >
+      <Search size={18} aria-hidden="true" />
+      <span>指令<kbd>⌘K</kbd></span>
+    </button>
+    <button
+      type="button"
+      className={`button small shell-amounts-btn ${paletteStyles.sessionBtn}`}
+      data-ag-magnetic="0.14"
+      onClick={toggle}
+      aria-pressed={hidden}
+      title={hidden ? "显示金额" : "隐藏金额"}
+      aria-label={hidden ? "显示金额" : "隐藏金额"}
+    >
+      {hidden ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      <span>{hidden ? "显示金额" : "隐藏金额"}</span>
+    </button>
+  </>;
+}
+
+export function AppShell({ children, username, teamAlias, userId, isAdmin = false }: { children: React.ReactNode; username: string; teamAlias: string; userId: number; isAdmin?: boolean }) {
   const pathname = usePathname();
   const active = activeWorkspace(pathname);
   const [signingOut, setSigningOut] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // Global Ctrl/⌘+K toggles the command palette, including while typing in a
+  // field (matching the prototype); preventDefault keeps browsers from
+  // treating it as their own search shortcut.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((value) => !value);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   async function handleLogout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,6 +120,7 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
   return (
     <ToastProvider position="top-right">
       <AdminProvider isAdmin={isAdmin}>
+       <AmountsPrivacyProvider workspaceId={userId}>
         <AntigravityCursorMount />
         <div className="app-shell">
           <a className="skip-link" href="#workspace-content">跳到主要内容</a>
@@ -90,6 +141,7 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
                 </nav>
               </div>
               <div className="shell-session">
+                <SessionPrivacyButtons onOpenPalette={() => setPaletteOpen(true)} />
                 <a
                   href={PROJECT_GITHUB_URL}
                   target="_blank"
@@ -173,7 +225,9 @@ export function AppShell({ children, username, teamAlias, isAdmin = false }: { c
             </div>
           </footer>
           {feedbackOpen && <FeedbackModal pathname={pathname} onClose={() => setFeedbackOpen(false)} />}
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
         </div>
+       </AmountsPrivacyProvider>
       </AdminProvider>
     </ToastProvider>
   );
