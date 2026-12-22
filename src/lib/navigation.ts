@@ -33,6 +33,7 @@ export const workspaces = {
       { label: "发现首页", href: "/discover" },
       { label: "新模型上线", href: "/discover/rankings?tab=releases" },
       { label: "AI 排行榜", href: "/discover/rankings" },
+      { label: "模型实测", href: "/discover/modeldial" },
       { label: "订阅比价", href: "/discover/rankings?tab=pricing" },
       { label: "AI 早报", href: "/discover/news" },
       { label: "Skill 仓库", href: "/discover/skills" },

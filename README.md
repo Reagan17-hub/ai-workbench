@@ -36,6 +36,7 @@
 | 实扣总览 | Sub2API 按周期实扣、请求数和 Tokens，花费最高的账户和模型，以及各账户的钱包余额 |
 | 团队 AI 排行 | 按日、周、月比较成员的 Sub2API 用量和分币种已记录花费，支持回看历史日期 |
 | 历史与模型效率 | 按账户浏览历史日、周、月。查看单日模型明细、每请求 Tokens、每百万 Tokens 观测实扣和样本天数 |
+| 模型实测 | 在「AI 发现」中查看 ModelDial 的五类实测榜、思考档位对比、Token 成本估算和服务状态 |
 | 套餐额度 | ChatGPT · Codex、GLM Coding Plan 和 OpenCode Go 的额度与重置时间，以及 ChatGPT 用量积分余额 |
 | AI 订阅 | 集中管理订阅价格、续费日、关联额度与历史分摊 |
 | 月账单与预算 | 按币种查看历史月份的使用成本、实际付款记录和个人预算 |
@@ -57,6 +58,17 @@ npm run dev:all
 ```
 
 `setup` 会创建 `.env.local` 和用于加密账户凭据的主密钥。创建 `owner` 时，在终端输入自选密码，长度为 6–256 个字符。`dev:all` 同时启动 Web 和 Worker。打开 <http://127.0.0.1:3100/login> 登录，进入「账户与用量」添加第一个数据来源。
+
+## 模型实测
+
+登录后打开「AI 发现 → 模型实测」（`/discover/modeldial`）。编程能力、自主执行、文本能力、抗幻觉和 Harness 榜均支持按分项排序。点表格左侧的加号可在同一榜内对比最多 4 项。编程榜勾选「全部档位」后可比较同一模型的不同思考深度，额外配置不另编名次。
+
+- 工作台按 [ModelDial 公开榜单](https://modeldial.com/leaderboard/coding) 的原始名次展示，整理了字段、数值格式和图表。公开雷达快照采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，各榜批次见页面。评测费用仅供参考，不计入个人账单。
+- [Token 效率](https://modeldial.com/token-efficiency)按基准输出量估算完成同等任务的输出费用。未完整通过测试的模型单独列示。若只能读取首屏，会标注覆盖范围。订阅额度实测、模型检测、Claude 环境检测及挑战赛回放通过原站链接使用。
+- [ModelDial 降智监测](https://modeldial.com/status)单独展示厂商服务状态与独立观测。依据[数据许可](https://modeldial.com/data-license#live-status)，个人、开源及团队内部使用须保留来源链接。广告、付费或商业导流等场景请先确认授权，可在 `.env.local` 设置 `AIW_MODELDIAL_STATUS=false` 后重启 Web 服务，仅保留外链。
+- 登录访问时按需更新。榜单缓存 1 小时，监测缓存 5 分钟。上游不可用时，最多保留 30 天的榜单和 30 分钟的监测快照，并提示数据延迟。服务端只访问固定来源，可复用 `AIW_FEED_PROXY_URL`。无需提供 ModelDial 密钥，搜索和对比在浏览器内完成。
+
+![模型实测栏目中的编程榜、前三名雷达图和档位筛选](docs/screenshots/modeldial.png)
 
 ## 接入账户
 

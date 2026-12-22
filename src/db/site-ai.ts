@@ -385,7 +385,9 @@ export function recordSiteAiTokens(
   `).run(safeIn, safeOut, nowIso(), targetUser, date, feature);
 }
 
-export function readSiteAiCache<T>(feature: SiteAiFeature, cacheKey: string, nowMs = Date.now()): { data: T; model: string; createdAt: string } | null {
+type CacheFeature = SiteAiFeature | "modeldial";
+
+export function readSiteAiCache<T>(feature: CacheFeature, cacheKey: string, nowMs = Date.now()): { data: T; model: string; createdAt: string } | null {
   const row = getIdentityDb()
     .prepare("SELECT payload_json, model, created_at FROM site_ai_cache WHERE feature = ? AND cache_key = ? AND expires_at_ms > ?")
     .get(feature, cacheKey, nowMs) as { payload_json?: string; model?: string; created_at?: string } | undefined;
@@ -402,7 +404,7 @@ export function readSiteAiCache<T>(feature: SiteAiFeature, cacheKey: string, now
 }
 
 export function writeSiteAiCache(
-  feature: SiteAiFeature,
+  feature: CacheFeature,
   cacheKey: string,
   payload: unknown,
   model: string,

@@ -50,6 +50,7 @@ export function describeFeedbackPage(path: string): string {
   if (path.startsWith("/ai")) return "账户额度";
   if (path.startsWith("/finance") || path.startsWith("/subscriptions")) return "订阅与账单";
   if (path.startsWith("/discover/rankings")) return "AI 榜单与比价";
+  if (path.startsWith("/discover/modeldial")) return "模型实测";
   if (path.startsWith("/discover/news")) return "AI 早报与渠道";
   if (path.startsWith("/discover/skills")) return "Skill 仓库";
   if (path.startsWith("/discover")) return "AI 选型";
