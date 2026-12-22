@@ -19,7 +19,7 @@ export interface PublicFetchResult {
 
 export async function fetchPublicUrl(
   initialUrl: string,
-  options?: { accept?: string; timeoutMs?: number; maxRedirects?: number; maxBytes?: number },
+  options?: { accept?: string; timeoutMs?: number; maxRedirects?: number; maxBytes?: number; userAgent?: string },
 ): Promise<PublicFetchResult> {
   const proxyUrl = resolveSafeFeedProxyUrl();
   const maxRedirects = options?.maxRedirects ?? 3;
@@ -62,7 +62,7 @@ export async function fetchPublicUrl(
         headers: {
           Accept: options?.accept ?? "application/json, text/html;q=0.9, */*;q=0.1",
           "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "User-Agent": options?.userAgent ?? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         },
       };
 
